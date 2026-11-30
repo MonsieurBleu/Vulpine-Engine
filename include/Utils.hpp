@@ -373,4 +373,7 @@ inline constexpr std::array<decltype(V), N> make_full_array = _make_full_array<N
 // if we ever want to make the engine gcc or msvc compatible we'll have to figure out another solution ig
 #define FILLED_C_ARRAY(N, V) { [0 ... (N) - 1] = V }
 
+// for when we replace \ escapes in parsed text
+static constexpr char escapeReplaceToken = '\x07'; // bell !! yay bell !!!
+
 #endif

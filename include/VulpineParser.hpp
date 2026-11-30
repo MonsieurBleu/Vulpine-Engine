@@ -21,6 +21,7 @@ class VulpineTextBuff
         bool eof = false;
         bool stringMode = false;
         bool commentsMode = false;
+        bool singleLineCommentMode = false;
 
         bool clearHeadLoc = true;
 
@@ -61,6 +62,11 @@ class VulpineTextBuff
         void parseFlagsScripting();
 
         uft8* read();
+
+        static constexpr char commentModeToken = '*';
+        static constexpr char singleLineCommentModeTokenOpen = '#';
+        static constexpr char singleLineCommentModeTokenClose = '\n';
+        static constexpr char escapeToken = '\\';
 };
 
 typedef std::shared_ptr<VulpineTextBuff> VulpineTextBuffRef;
