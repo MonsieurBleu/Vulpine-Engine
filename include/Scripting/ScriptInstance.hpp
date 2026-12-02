@@ -50,11 +50,12 @@ extern thread_local sol::state threadState;
 
 // inline thread_local sol::state threadState(sol::c_call<decltype(&my_panic), &my_panic>);
 
-class ScriptInstance : public sol::load_result 
+class ScriptInstance
 {
     private : 
 
         std::string file;
+        sol::protected_function function;
         BenchTimer instanceTimer;        
         bool built = false;
         TickTimer compileTimer;
@@ -77,11 +78,12 @@ class ScriptInstance : public sol::load_result
         static BenchTimer& getGlobalTimer();
 
         const std::string &getFileName() const;
+        lua_State* lua_state() const { return function.lua_state(); }
         
         template<typename Ret, typename ... Args>
         std::optional<Ret> runAndReturn(Args&& ... args)
         {
-            if(built && threadState != this->lua_state() )
+            if(built && threadState != lua_state() )
             {
                 ERROR_MESSAGE(
                     "Script \'" 
@@ -109,8 +111,14 @@ class ScriptInstance : public sol::load_result
                 
 
                 try {
-                    Ret v = (*this)(args...);
-                    result = v;
+                    sol::protected_function_result r = function(std::forward<Args>(args)...);
+                    if (r.valid())
+                        result = r.template get<Ret>();
+                    else if (errorTimer.timeSinceLastTick() > 1.0) {
+                        errorTimer.tick();
+                        sol::error e = r;
+                        ERROR_MESSAGE("Error while running script \'" ,  file ,  "\': " ,  e.what())
+                    }
                 }
                 catch (const sol::error &e) {
                     if (errorTimer.timeSinceLastTick() > 1.0) {
@@ -147,7 +155,7 @@ class ScriptInstance : public sol::load_result
     template<typename ... Args>
     void run(Args&& ... args)
     {
-        if(built && threadState != this->lua_state() )
+        if(built && threadState != lua_state() )
         {
             ERROR_MESSAGE(
                 "Script \'" 
@@ -174,7 +182,12 @@ class ScriptInstance : public sol::load_result
             
 
             try {
-                (*this)(args...);
+                sol::protected_function_result r = function(std::forward<Args>(args)...);
+                if (!r.valid() && errorTimer.timeSinceLastTick() > 1.0) {
+                    errorTimer.tick();
+                    sol::error e = r;
+                    ERROR_MESSAGE("Error while running script \'" ,  file ,  "\': " ,  e.what())
+                }
             }
             catch (const sol::error &e) {
                 if (errorTimer.timeSinceLastTick() > 1.0) {

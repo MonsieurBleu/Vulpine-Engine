@@ -5,13 +5,19 @@
 #include "MappedEnum.hpp"
 #include "Scripting/ScriptInstance.hpp"
 #include "Utils.hpp"
+#include <functional>
+#include <atomic>
+#include <cstdint>
 #include <memory>
+#include <mutex>
+#include <new>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
-extern thread_local 
+extern thread_local
     struct ErrorInfos
     // #elif defined(__GNUC__)
     // thread_local static struct ErrorInfos
@@ -24,28 +30,76 @@ extern thread_local
             UNSUPPORTED_OPERATION,
             SYNTAX_ERROR,
             UNMATCHED_PARENS,
+            UNMATCHED_BRACES,
             UNKNOWN_FUNCTION,
             FUNCTION_CALL_FAILED,
             INVALID_ARGUMENTS,
             MALFORMED_IF_STATEMENT,
             FUNCTION_CALL_ERROR_COUNT,
-            FUNCTION_CALL_ERROR_TYPE
+            FUNCTION_CALL_ERROR_TYPE,
+            INVALID_ASSIGNMENT,
+            RECURSION_LIMIT
         } errorType;
 
         std::string* fileName;
+
         const char* LineContent;
         int lineNumber;
         size_t column_start;
         size_t column_end;
         std::string* messageExtra;
 
+        std::string messageStorage;
+
+        static inline thread_local int silenced = 0;
+
         ErrorInfos() : success(true), errorType(ErrorType::NONE), lineNumber(-1), column_start(0), column_end(0) {clear();}
+
+        ErrorInfos(const ErrorInfos& other) { *this = other; }
+        ErrorInfos& operator=(const ErrorInfos& other)
+        {
+            if (this == &other)
+                return *this;
+            success = other.success;
+            errorType = other.errorType;
+            fileName = other.fileName;
+            LineContent = other.LineContent;
+            lineNumber = other.lineNumber;
+            column_start = other.column_start;
+            column_end = other.column_end;
+            messageStorage = other.messageStorage;
+
+            messageExtra = (other.messageExtra == &other.messageStorage) ? &messageStorage : other.messageExtra;
+            return *this;
+        }
+
+        void setMessage(std::string message)
+        {
+            messageStorage = std::move(message);
+            messageExtra = &messageStorage;
+        }
 
         void clear();
         void printError() const;
     }
 vError
 ;
+
+struct ErrorContextScope {
+    bool success;
+    ErrorInfos::ErrorType errorType;
+    std::string* fileName;
+    const char* lineContent;
+    int lineNumber;
+    size_t columnStart;
+    size_t columnEnd;
+    std::string* messageExtra;
+
+    ErrorContextScope(const char* content, std::string* fileName = nullptr);
+    ~ErrorContextScope();
+    ErrorContextScope(const ErrorContextScope&) = delete;
+    ErrorContextScope& operator=(const ErrorContextScope&) = delete;
+};
 
 struct ScriptNameWrapper {
     std::string scriptName;
@@ -62,16 +116,22 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     bool isScripted = false;
     bool isLogicBlock = false;
 
-    FlagData(Type t, bool scripted = false, bool logicBlock = false)
+    bool isTemplate = false;
+
+    FlagData(Type t, bool scripted = false, bool logicBlock = false, bool templateFlag = false)
         : type(t)
         , isScripted(scripted)
         , isLogicBlock(logicBlock)
+        , isTemplate(templateFlag)
     {
     }
     FlagData()
         : type(NONE)
-        , isScripted(false) 
-        , isLogicBlock(false) { };
+        , isScripted(false)
+        , isLogicBlock(false)
+        , isTemplate(false) { };
+
+    virtual ~FlagData() = default;
 
     static std::shared_ptr<FlagData> MakeFlag(int value);
     static std::shared_ptr<FlagData> MakeFlag(float value);
@@ -79,13 +139,13 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     static std::shared_ptr<FlagData> MakeFlag(const char* value);
     static std::shared_ptr<FlagData> MakeFlag(bool value);
 
+    static std::shared_ptr<FlagData> MakeTemplateFlag(const std::string& text);
+
     template <typename T>
     static std::shared_ptr<FlagData> MakeFlagFromScript(const std::string& scriptName);
 
-
     template <typename T>
     static std::shared_ptr<FlagData> MakeFlagFromLogicBlock(const std::string& logicBlock);
-
 
     FlagData& operator=(int v);
     FlagData& operator=(float v);
@@ -94,7 +154,7 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     template <typename T>
     FlagData& operator=(const ScriptNameWrapper& v);
 
-
+    bool isComputed() const { return isScripted || isLogicBlock || isTemplate; }
 
     virtual int as_int() = 0;
     virtual float as_float() = 0;
@@ -123,7 +183,6 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     operator struct Flag();
 };
 typedef std::shared_ptr<FlagData> FlagDataPtr;
-
 
 struct ScriptFlagBase : FlagData {
     std::string luaScriptName;
@@ -260,6 +319,19 @@ struct StrFlag : FlagData {
     }
 };
 
+struct StrTemplateFlag : StrFlag {
+    StrTemplateFlag(const std::string& text)
+        : StrFlag(text)
+    {
+        isTemplate = true;
+    }
+
+    std::string as_string() override;
+    int as_int() override;
+    float as_float() override;
+    bool as_bool() override { return !as_string().empty(); }
+};
+
 struct StrScriptFlag : ScriptFlag<std::string> {
     StrScriptFlag(const std::string& scriptName)
         : ScriptFlag(STRING, scriptName)
@@ -320,8 +392,6 @@ struct BoolScriptFlag : ScriptFlag<bool> {
     std::string as_string() override { return as_bool() ? "true" : "false"; }
 };
 
-
-
 struct Flag {
     FlagDataPtr flag;
     Flag()
@@ -374,6 +444,7 @@ struct Flag {
         if (flag) {
             if (flag->type == FlagData::Type::STRING) {
                 *flag = std::string(v);
+                return *this;
             }
         }
         flag = FlagData::MakeFlag(std::string(v));
@@ -426,7 +497,6 @@ struct Flag {
     }
 };
 
-
 class Flags {
 private:
     std::unordered_map<std::string, Flag> flags;
@@ -437,6 +507,9 @@ public:
 
     static Flag& getFlag(const std::string& name);
     Flag& getFlagLocal(const std::string& name);
+
+    static Flag& flag(const std::string& name) { return getFlag(name); }
+    Flag& flagLocal(const std::string& name) { return getFlagLocal(name); }
 
     template <typename T>
     void setFlag(const std::string& flag, T value)
@@ -449,7 +522,11 @@ public:
     {
         flags[flag] = FlagData::MakeFlagFromLogicBlock<T>(logicBlock);
     }
-    
+
+    void setTemplateFlag(const std::string& flag, const std::string& text)
+    {
+        flags[flag] = FlagData::MakeTemplateFlag(text);
+    }
 
     template <typename T>
     void setFlagFromScript(const std::string& flag, const std::string& scriptName)
@@ -511,30 +588,199 @@ public:
 
 // static inline Flags flags;
 
+struct LogicFlag;
+
 class LogicBlock {
 public:
+    struct Value {
+        struct SharedString {
+            std::atomic<int> refs;
+            std::string text;
+            SharedString(const std::string& t) : refs(1), text(t) {}
+            SharedString(std::string&& t) : refs(1), text(std::move(t)) {}
+        };
+
+        FlagData::Type type = FlagData::NONE;
+        union {
+            int i;
+            float f;
+            bool b;
+            SharedString* str;
+            uint64_t raw;
+        };
+
+        Value() : raw(0) {}
+        Value(int v) : type(FlagData::INT), raw(0) { i = v; }
+        Value(float v) : type(FlagData::FLOAT), raw(0) { f = v; }
+        Value(bool v) : type(FlagData::BOOL), raw(0) { b = v; }
+        Value(const std::string& v) : type(FlagData::STRING), raw(0)
+        {
+            if (!v.empty())
+                str = new SharedString(v);
+        }
+        Value(std::string&& v) : type(FlagData::STRING), raw(0)
+        {
+            if (!v.empty())
+                str = new SharedString(std::move(v));
+        }
+        Value(const char* v) : Value(std::string(v)) {}
+
+        Value(const Value& other) : type(other.type), raw(other.raw)
+        {
+            if (type == FlagData::STRING && str)
+                str->refs.fetch_add(1, std::memory_order_relaxed);
+        }
+
+        Value(Value&& other) noexcept : type(other.type), raw(other.raw)
+        {
+            other.type = FlagData::NONE;
+            other.raw = 0;
+        }
+
+        Value& operator=(const Value& other)
+        {
+            if (other.type == FlagData::STRING && other.str)
+                other.str->refs.fetch_add(1, std::memory_order_relaxed);
+            release();
+            type = other.type;
+            raw = other.raw;
+            return *this;
+        }
+
+        Value& operator=(Value&& other) noexcept
+        {
+            if (this != &other) {
+                release();
+                type = other.type;
+                raw = other.raw;
+                other.type = FlagData::NONE;
+                other.raw = 0;
+            }
+            return *this;
+        }
+
+        ~Value() { release(); }
+
+        bool isNumeric() const { return type == FlagData::INT || type == FlagData::FLOAT; }
+        const std::string& text() const
+        {
+            static const std::string empty;
+            return str ? str->text : empty;
+        }
+
+        int asInt() const
+        {
+            switch (type) {
+                case FlagData::INT: return i;
+                case FlagData::FLOAT: return static_cast<int>(f);
+                case FlagData::BOOL: return b ? 1 : 0;
+                default: return stringToInt();
+            }
+        }
+
+        float asFloat() const
+        {
+            switch (type) {
+                case FlagData::INT: return static_cast<float>(i);
+                case FlagData::FLOAT: return f;
+                case FlagData::BOOL: return b ? 1.0f : 0.0f;
+                default: return stringToFloat();
+            }
+        }
+
+        bool asBool() const
+        {
+            switch (type) {
+                case FlagData::INT: return i != 0;
+                case FlagData::FLOAT: return f != 0.0f;
+                case FlagData::BOOL: return b;
+                case FlagData::STRING: return str != nullptr;
+                default: return false;
+            }
+        }
+
+        std::string asString() const;
+
+        Value convertTo(FlagData::Type target) const;
+        FlagDataPtr toFlag() const;
+
+        static Value fromFlag(FlagData& flag);
+        static Value defaultFor(FlagData::Type type);
+
+    private:
+        void release()
+        {
+            if (type == FlagData::STRING && str)
+                releaseString();
+        }
+
+        void releaseString();
+
+        int stringToInt() const;
+        float stringToFloat() const;
+    };
+
+    class Arguments {
+    public:
+        Arguments(const Value* values, size_t count)
+            : values(values)
+            , count(count)
+        {
+        }
+
+        size_t size() const { return count; }
+        bool empty() const { return count == 0; }
+        const Value& operator[](size_t index) const { return values[index]; }
+        const Value* begin() const { return values; }
+        const Value* end() const { return values + count; }
+
+    private:
+        const Value* values;
+        size_t count;
+    };
+
     class Function {
     private:
         std::string name;
         std::vector<FlagData::Type> expectedArgTypes;
-        FlagData::Type expectedReturnType;
-        typedef std::function<FlagDataPtr(const std::vector<FlagDataPtr>&)> FlagFuncType;
-        FlagFuncType func;
+        FlagData::Type expectedReturnType = FlagData::Type::NONE;
+
+        bool typeChecked = false;
 
     public:
-        Function(const std::string& name, FlagFuncType func)
+        typedef std::function<Value(const Arguments&)> FuncType;
+        typedef std::function<FlagDataPtr(const std::vector<FlagDataPtr>&)> LegacyFuncType;
+
+    private:
+        FuncType func;
+
+        static FuncType adaptLegacy(LegacyFuncType legacy);
+
+    public:
+        Function(const std::string& name, FuncType func)
             : name(name)
-            , func(func)
+            , func(std::move(func))
         {
             WARNING_MESSAGE(
                 "Function " + name + " created without argument type checking. This may lead to runtime errors.");
         }
 
-        Function(const std::string& name, FlagData::Type expectedReturnType, const std::vector<FlagData::Type>& argTypes, FlagFuncType func)
+        Function(const std::string& name, FlagData::Type expectedReturnType, const std::vector<FlagData::Type>& argTypes, FuncType func)
             : name(name)
             , expectedArgTypes(argTypes)
             , expectedReturnType(expectedReturnType)
-            , func(func)
+            , typeChecked(true)
+            , func(std::move(func))
+        {
+        }
+
+        Function(const std::string& name, LegacyFuncType func)
+            : Function(name, adaptLegacy(std::move(func)))
+        {
+        }
+
+        Function(const std::string& name, FlagData::Type expectedReturnType, const std::vector<FlagData::Type>& argTypes, LegacyFuncType func)
+            : Function(name, expectedReturnType, argTypes, adaptLegacy(std::move(func)))
         {
         }
 
@@ -550,65 +796,48 @@ public:
             return expectedReturnType;
         }
 
+        bool isTypeChecked() const { return typeChecked; }
+        size_t getArgCount() const { return expectedArgTypes.size(); }
+
         FlagData::Type getArgType(size_t index) const
         {
             if (index >= expectedArgTypes.size()) {
-                WARNING_MESSAGE("Function " + name + " argument index out of range");
                 return FlagData::Type::NONE;
             }
             return expectedArgTypes[index];
         }
 
-        std::optional<FlagDataPtr> call(const std::vector<FlagDataPtr>& args, std::vector<std::pair<int, int>> argumentStringOffsets) const
-        {
-            if (expectedArgTypes.size() == 0) // No type checking
-                return func(args);
+        std::optional<Value> call(const Arguments& args, const std::vector<std::pair<int, int>>& argumentStringOffsets) const;
+    };
 
-            if (expectedArgTypes.size() != args.size()) {
-                // WARNING_MESSAGE("Function " + name + " called with incorrect number of arguments. Expected " +
-                //                 std::to_string(expectedArgTypes.size()) + ", got " + std::to_string(args.size()) + ".");
-                vError.success = false;
-                vError.errorType = ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT;
-                static std::string errorMsg = "In function " + name + ", Expected " +
-                    std::to_string(expectedArgTypes.size()) + ", got " + std::to_string(args.size()) + ".";
-                vError.messageExtra = &errorMsg;
-                vError.printError();
-                return std::nullopt;
-            }
+    static constexpr int MAX_TEMPLATE_DEPTH = 8;
+    static constexpr size_t INLINE_ARGUMENTS = 4;
+    static constexpr int MAX_LOGIC_FLAG_DEPTH = 64;
 
-            for (size_t i = 0; i < expectedArgTypes.size(); i++) {
-                if (expectedArgTypes[i] != args[i]->type) {
-                    // check if cast is possible
-                    if ((expectedArgTypes[i] == FlagData::INT && args[i]->type == FlagData::FLOAT) ||
-                        (expectedArgTypes[i] == FlagData::FLOAT && args[i]->type == FlagData::INT)) {
-                        continue; // allow int<->float casting
-                    }
+    static void invalidateFlagReferences();
 
-                    // WARNING_MESSAGE("Function " + name + " called with incorrect argument type for argument " +
-                    //                 std::to_string(i) + ". Expected " +
-                    //                 FlagData::TypeReverseMap[expectedArgTypes[i]] + ", got " +
-                    //                 FlagData::TypeReverseMap[args[i]->type] + ".");
-                    vError.success = false;
-                    vError.errorType = ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_TYPE;
-                    static std::string errorMsg = "In function " + name + ", argument " +
-                        std::to_string(i) + ": Expected " +
-                        FlagData::TypeReverseMap[expectedArgTypes[i]] + ", got " +
-                        FlagData::TypeReverseMap[args[i]->type] + ".";
-                    vError.messageExtra = &errorMsg;
-                    std::cout << "Offsets: " << argumentStringOffsets[i].first << ", " << argumentStringOffsets[i].second << std::endl;
-                    vError.column_end = vError.column_start + argumentStringOffsets[i].second;
-                    vError.column_start += argumentStringOffsets[i].first;
-                    vError.printError();
-                    return std::nullopt;
-                }
-            }
+    class Expression;
 
-            return func(args);
-        }
+    struct Assignment {
+        std::string flagName;
+        std::string expression;
+        std::string condition;
+        std::string source;
+        std::shared_ptr<const Expression> compiledExpression;
+        std::shared_ptr<const Expression> compiledCondition;
+
+        static std::optional<Assignment> parse(std::string_view text, std::string* fileName = nullptr);
+
+        bool execute(std::string* fileName = nullptr) const;
     };
 
 private:
-    static inline std::unordered_map<std::string, Function> functions;
+
+    static inline std::unordered_map<std::string, std::vector<Function>> functions;
+
+    static inline thread_local int templateDepth = 0;
+    static inline std::atomic<uint32_t> flagGeneration { 1 };
+    static inline std::atomic<uint32_t> functionGeneration { 1 };
 
     struct OperationNode : std::enable_shared_from_this<OperationNode> {
         enum type {
@@ -619,18 +848,20 @@ private:
             COMPARISON,
             EQUALITY,
             LOGICAL_AND,
-            LOGICAL_OR
+            LOGICAL_OR,
+            CONDITIONAL
         } nodeType;
 
         std::vector<std::shared_ptr<OperationNode>> children;
         int expectedChildren = 0;
-        std::shared_ptr<OperationNode> parent;
-        virtual FlagDataPtr evaluate() = 0;
+
+        std::weak_ptr<OperationNode> parent;
+        virtual ~OperationNode() = default;
+        virtual Value evaluate() const = 0;
 
         void addChild(std::shared_ptr<OperationNode> child)
         {
-            if (children.size() + 1 > expectedChildren) {
-                // WARNING_MESSAGE("Trying to add too many children to OperationNode");
+            if (children.size() + 1 > (size_t)expectedChildren) {
                 vError.success = false;
                 vError.errorType = ErrorInfos::ErrorType::SYNTAX_ERROR;
                 vError.printError();
@@ -644,37 +875,64 @@ private:
     typedef std::shared_ptr<OperationNode> OperationNodePtr;
 
     struct FlagValueNode : OperationNode {
-        FlagDataPtr value;
+        Value value;
 
-        FlagValueNode(FlagDataPtr v)
-            : value(v)
+        FlagValueNode(Value v)
+            : value(std::move(v))
         {
             nodeType = VALUE;
             expectedChildren = 0;
         }
 
-        FlagDataPtr evaluate() override
+        Value evaluate() const override
         {
             return value;
         }
     };
 
-    struct FunctionNode : OperationNode {
-        std::string functionName;
+    struct FlagRefNode : OperationNode {
+        std::string name;
+        bool silent;
+        size_t column;
+        size_t columnEnd;
 
-        std::vector<std::string> argumentStrings;
-        std::vector<std::pair<int, int>> argumentStringOffsets;
-
-        FunctionNode(const std::string& fname, const std::vector<std::string>& argStrs, const std::vector<std::pair<int, int>>& argOffsets)
-            : functionName(fname)
-            , argumentStrings(argStrs)
-            , argumentStringOffsets(argOffsets)
+        FlagRefNode(const std::string& flagName, bool isSilent, size_t start, size_t end)
+            : name(flagName)
+            , silent(isSilent)
+            , column(start)
+            , columnEnd(end)
         {
             nodeType = VALUE;
             expectedChildren = 0;
         }
 
-        FlagDataPtr evaluate() override;
+        mutable std::atomic<Flag*> slot { nullptr };
+        mutable std::atomic<uint32_t> slotGeneration { 0 };
+
+        FlagData* resolve() const;
+        Value evaluate() const override;
+    };
+
+    struct FunctionNode : OperationNode {
+        std::string functionName;
+
+        std::vector<std::pair<int, int>> argumentStringOffsets;
+
+        size_t errorColumn = 0;
+
+        FunctionNode(const std::string& fname, const std::vector<std::pair<int, int>>& argOffsets, size_t column)
+            : functionName(fname)
+            , argumentStringOffsets(argOffsets)
+            , errorColumn(column)
+        {
+            nodeType = VALUE;
+            expectedChildren = (int)argOffsets.size();
+        }
+
+        mutable std::atomic<const Function*> cachedFunction { nullptr };
+        mutable std::atomic<uint32_t> cachedGeneration { 0 };
+
+        Value evaluate() const override;
     };
 
     struct NotOperatorNode : OperationNode {
@@ -684,7 +942,7 @@ private:
             expectedChildren = 1;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
     };
 
     struct AdditionOperatorNode : OperationNode {
@@ -700,7 +958,7 @@ private:
             expectedChildren = 2;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
     };
 
     struct MultiplicationOperatorNode : OperationNode {
@@ -716,7 +974,7 @@ private:
             expectedChildren = 2;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
     };
 
     struct ComparisonOperatorNode : OperationNode {
@@ -734,7 +992,7 @@ private:
             expectedChildren = 2;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
     };
 
     struct EqualityOperatorNode : OperationNode {
@@ -750,7 +1008,7 @@ private:
             expectedChildren = 2;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
     };
 
     struct LogicalAndOperatorNode : OperationNode {
@@ -760,7 +1018,7 @@ private:
             expectedChildren = 2;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
     };
 
     struct LogicalOrOperatorNode : OperationNode {
@@ -770,7 +1028,17 @@ private:
             expectedChildren = 2;
         }
 
-        FlagDataPtr evaluate() override;
+        Value evaluate() const override;
+    };
+
+    struct ConditionalNode : OperationNode {
+        ConditionalNode()
+        {
+            nodeType = CONDITIONAL;
+            expectedChildren = 3;
+        }
+
+        Value evaluate() const override;
     };
 
     class Token {
@@ -792,132 +1060,261 @@ private:
             LESS_THAN,
             GREATER_THAN,
             LESS_THAN_OR_EQUAL,
-            GREATER_THAN_OR_EQUAL
+            GREATER_THAN_OR_EQUAL,
+            IF,
+            THEN,
+            ELSE
         );
 
         TokenType type;
 
         std::string value;
-        
+
         Token(TokenType t, const std::string& v)
             : type(t)
             , value(v)
         { }
 
-        OperationNodePtr toOperationNode() const;
+        OperationNodePtr toOperationNode(size_t column) const;
     };
 
-    
-    
-    // #ifdef __clang__
-    
-    public:
+    struct Parser;
 
-    
-    
-private :
+    static OperationNodePtr compileTree(std::string_view expression);
+    static OperationNodePtr foldConstants(const OperationNodePtr& node);
+    static OperationNodePtr buildOperationTree(const std::vector<Token>& tokens, const std::vector<std::pair<int, int>> &tokenPositions);
+    static bool tokenize(std::string_view str, std::vector<Token> &tokens, std::vector<std::pair<int, int>> &tokenPositions);
 
-    static OperationNodePtr buildOperationTree(std::vector<Token> tokens, const std::vector<std::pair<int, int>> &tokenPositions);
-    static bool tokenize(const std::string& str, std::vector<Token> &tokens, std::vector<std::pair<int, int>> &tokenPositions); 
+    static FlagDataPtr resolveFlag(const std::string& name);
+
+    static void expandInto(std::string_view text, std::string& out);
 
 public:
-    static void registerFunction(const Function& function)
-    {
-        functions[function.getName()] = function;
-    }
+
+    class LogicBytecode {
+    public:
+        enum Opcode : u8
+        {
+            RETURN             = 0x01,
+
+            LOAD_CONST         = 0x02,
+            LOAD_FLAG          = 0x03,
+            LOAD_FLAG_SILENT   = 0x04,
+
+            ADD                = 0x05,
+            SUB                = 0x06,
+            MUL                = 0x07,
+            DIV                = 0x08,
+            NEGATE             = 0x09,
+
+            EQ                 = 0x0a,
+            NE                 = 0x0b,
+            LT                 = 0x0c,
+            LE                 = 0x0d,
+            GT                 = 0x0e,
+            GE                 = 0x0f,
+
+            NOT                = 0x10,
+
+            JUMP               = 0x11,
+            JUMP_IF_FALSE      = 0x13,
+            JUMP_IF_FALSE_KEEP = 0x12,
+            JUMP_IF_TRUE_KEEP  = 0x14,
+
+            CALL               = 0x15,
+
+            TO_BOOL            = 0x16,
+
+            ADD_CONST          = 0x17,
+            SUB_CONST          = 0x18,
+            MUL_CONST          = 0x19,
+            DIV_CONST          = 0x1a,
+            EQ_CONST           = 0x1b,
+            NE_CONST           = 0x1c,
+            LT_CONST           = 0x1d,
+            LE_CONST           = 0x1e,
+            GT_CONST           = 0x1f,
+            GE_CONST           = 0x20,
+        };
+
+        bool build(const OperationNodePtr& root);
+        Value evaluate() const;
+        bool isBuilt() const { return !program.empty(); }
+
+    private:
+        struct FlagEntry {
+            std::string name;
+            mutable std::atomic<Flag*> slot { nullptr };
+            mutable std::atomic<uint32_t> generation { 0 };
+
+            FlagEntry(std::string n) : name(std::move(n)) {}
+            FlagEntry(const FlagEntry& other) : name(other.name) {}
+        };
+
+        struct FunctionEntry {
+            std::string name;
+            size_t argumentCount;
+            std::vector<std::pair<int, int>> argumentOffsets;
+            mutable std::atomic<const Function*> slot { nullptr };
+            mutable std::atomic<uint32_t> generation { 0 };
+
+            FunctionEntry(std::string n, size_t count, std::vector<std::pair<int, int>> offsets)
+                : name(std::move(n)), argumentCount(count), argumentOffsets(std::move(offsets)) {}
+            FunctionEntry(const FunctionEntry& other)
+                : name(other.name), argumentCount(other.argumentCount), argumentOffsets(other.argumentOffsets) {}
+        };
+
+        typedef u16 arg_t;
+        typedef u8 count_t;
+
+        struct Instruction {
+            Opcode op;
+            count_t count;
+            arg_t arg;
+        };
+
+        static constexpr size_t DEFAULT_STACK_SIZE = 32;
+        static constexpr size_t DEFAULT_PROGRAM_ALLOC_SIZE = 512;
+
+        struct Stack
+        {
+            alignas(Value) unsigned char inlineStorage[DEFAULT_STACK_SIZE * sizeof(Value)];
+            std::unique_ptr<Value[]> heap;
+            size_t size = 0;
+            Value* data = nullptr;
+
+            Stack(size_t depth)
+                : size(depth)
+            {
+                if (depth > DEFAULT_STACK_SIZE) {
+                    heap = std::make_unique<Value[]>(depth);
+                    data = heap.get();
+                    return;
+                }
+                data = reinterpret_cast<Value*>(inlineStorage);
+                for (size_t i = 0; i < depth; i++)
+                    new (data + i) Value();
+            }
+
+            ~Stack()
+            {
+                if (!heap)
+                    for (size_t i = 0; i < size; i++)
+                        data[i].~Value();
+            }
+
+            Stack(const Stack&) = delete;
+            Stack& operator=(const Stack&) = delete;
+        };
+
+        struct Builder;
+
+        size_t maxDepth = 0;
+
+        std::vector<Instruction> program;
+        std::vector<std::pair<uint32_t, uint32_t>> columns;
+        std::vector<Value> constants;
+        std::vector<FlagEntry> flagTable;
+        std::vector<FunctionEntry> functionTable;
+
+        FlagData* cachedFlag(const FlagEntry& entry) const;
+        Value readFlag(size_t pc, bool silent) const;
+        Value call(size_t pc, Value* args) const;
+    };
+
+    class Expression {
+    public:
+        static std::shared_ptr<const Expression> compile(std::string source, std::string* fileName = nullptr);
+
+        bool isValid() const { return valid; }
+        const std::string& getSource() const { return source; }
+
+        FlagDataPtr evaluate(bool* success = nullptr, std::string* fileName = nullptr) const;
+        Value evaluateValue(bool* success = nullptr, std::string* fileName = nullptr) const;
+
+    private:
+        friend class LogicBlock;
+
+        Expression() = default;
+
+        std::string source;
+        OperationNodePtr root;
+        LogicBytecode bytecode;
+        bool valid = false;
+    };
+
+    static void registerFunction(const Function& function);
+    static const Function* findFunction(const std::string& name, size_t argCount);
 
     static void registerAllFunctions();
 
-    
+    static FlagDataPtr evaluate(std::string_view expression);
+
+    static FlagDataPtr evaluateIsolated(const std::string& expression, bool* success = nullptr, std::string* fileName = nullptr);
+
+    static std::string expand(const std::string& text, std::string* filename = nullptr);
+
+    static std::string expandTemplate(const std::string& text);
+
     static void parse_string(std::string& str, std::string* filename = nullptr);
     static FlagDataPtr parse_substring(const std::string& str, size_t idx_start, size_t idx_end);
-    
-    static void parse_string_cstr(char ** input, size_t &len, size_t Allocated, std::string* filename = nullptr);
+
+    static void parse_string_cstr(char ** input, size_t &len, size_t allocated, std::string* filename = nullptr);
     static FlagDataPtr parse_substring_cstr(const char* input, const size_t len, const size_t idx_start, const size_t idx_end);
 };
 
-
-
 struct LogicFlag : FlagData {
-    std::string logicBlock;
     LogicFlag(Type t, const std::string& logic)
         : FlagData(t, false, true)
         , logicBlock(logic)
     {
-    } 
+    }
+
+    std::string getLogicBlock() const;
+    void setLogicBlock(const std::string& logic);
+
+    LogicBlock::Value evaluateValue();
+
+    int as_int() override { return evaluateValue().asInt(); }
+    float as_float() override { return evaluateValue().asFloat(); }
+    std::string as_string() override { return evaluateValue().asString(); }
+    bool as_bool() override { return evaluateValue().asBool(); }
+
+private:
+    static inline std::mutex compileMutex;
+    static inline thread_local int depth = 0;
+
+    std::string logicBlock;
+    std::atomic<const LogicBlock::Expression*> expression { nullptr };
+    std::vector<std::shared_ptr<const LogicBlock::Expression>> compiled;
+
+    const LogicBlock::Expression* getExpression();
 };
 
-struct IntLogicFlag : LogicFlag 
-{
+struct IntLogicFlag : LogicFlag {
     IntLogicFlag(const std::string& logic)
         : LogicFlag(INT, logic)
     {
     }
-
-    int as_int() override { 
-        return LogicBlock::parse_substring(logicBlock, 0, logicBlock.size())->as_int();
-    }
-    float as_float() override { return static_cast<float>(as_int()); }
-    std::string as_string() override { return std::to_string(as_int()); }
-    bool as_bool() override { return as_int() != 0; }
 };
 
-struct FloatLogicFlag : LogicFlag 
-{
+struct FloatLogicFlag : LogicFlag {
     FloatLogicFlag(const std::string& logic)
         : LogicFlag(FLOAT, logic)
     {
     }
-
-    float as_float() override { 
-        return LogicBlock::parse_substring(logicBlock, 0, logicBlock.size())->as_float();
-    }
-    int as_int() override { return static_cast<int>(as_float()); }
-    std::string as_string() override { return std::to_string(as_float()); }
-    bool as_bool() override { return as_float() != 0.0f; }
 };
 
-struct StrLogicFlag : LogicFlag 
-{
+struct StrLogicFlag : LogicFlag {
     StrLogicFlag(const std::string& logic)
         : LogicFlag(STRING, logic)
     {
     }
-
-    std::string as_string() override {
-        // std::cout << "Parsing: " << logicBlock << std::endl;
-        return LogicBlock::parse_substring(logicBlock, 0, logicBlock.size())->as_string();
-    }
-    int as_int() override { 
-        try {
-            return std::stoi(as_string());
-        } catch (...) {
-            WARNING_MESSAGE("Failed to convert string to int: " + as_string());
-            return 0;
-        }
-    }
-    float as_float() override { 
-        try {
-            return std::stof(as_string());
-        } catch (...) {
-            WARNING_MESSAGE("Failed to convert string to float: " + as_string());
-            return 0.0f;
-        }
-    }
-    bool as_bool() override { return !as_string().empty(); }
 };
 
-struct BoolLogicFlag : LogicFlag 
-{
+struct BoolLogicFlag : LogicFlag {
     BoolLogicFlag(const std::string& logic)
         : LogicFlag(BOOL, logic)
     {
     }
-
-    bool as_bool() override { 
-        return LogicBlock::parse_substring(logicBlock, 0, logicBlock.size())->as_bool();
-    }
-    int as_int() override { return as_bool() ? 1 : 0; }
-    float as_float() override { return as_bool() ? 1.0f : 0.0f; }
-    std::string as_string() override { return as_bool() ? "true" : "false"; }
 };

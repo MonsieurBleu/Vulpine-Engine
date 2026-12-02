@@ -1,5 +1,6 @@
 #include <Scripting/LuaBindingUtils.hpp>
 #include <lua.h>
+#include <Flags.hpp>
 // #include <sol/variadic_args.hpp>
 // #include <sol/sol.hpp>
 
@@ -806,6 +807,23 @@ void VulpineLuaBindings::Utils(sol::state &lua)
     }
     luaHeader << "globals = {}\n";
     lua["globals"] = &globals;
+
+    lua["getFlagFloat"] = [&](std::string flagName)
+    {
+        return Flags::flag(flagName)->as_float();
+    };
+    lua["getFlagInt"] = [&](std::string flagName)
+    {
+        return Flags::flag(flagName)->as_int();
+    };
+    lua["getFlagBool"] = [&](std::string flagName)
+    {
+        return Flags::flag(flagName)->as_bool();
+    };
+    lua["getFlagString"] = [&](std::string flagName)
+    {
+        return Flags::flag(flagName)->as_string();
+    };
     // VBIND_CLASS_END
     #undef CURRENT_CLASS_BINDING
 }
