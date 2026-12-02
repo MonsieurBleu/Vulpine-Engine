@@ -32,7 +32,7 @@ JOLTFLAGS = -DJPH_BUILD_SHARED_LIBRARY -DJPH_CROSS_PLATFORM_DETERMINISTIC -DJPH_
 
 RECASTFLAGS = -DDT_POLYREF64 -DDT_VIRTUAL_QUERYFILTER
 
-CPPFLAGS = $(WFLAGS) --std=c++23 $(OPTFLAGS) -Wno-deprecated-declarations -fsized-deallocation $(JOLTFLAGS) $(RECASTFLAGS) -fno-rtti
+CPPFLAGS = $(WFLAGS) --std=c++23 $(OPTFLAGS) -Wno-deprecated-declarations -fsized-deallocation $(JOLTFLAGS) $(RECASTFLAGS)
 INCLUDE = -Iinclude -IexternalLibs -I../externalLibs
 
 COMPILE_MODE = NONE
@@ -50,7 +50,7 @@ endif
 #  TODO : update links for windows
 
 ifeq ($(COMPILE_MODE),Windows)
-	LIBFLAGS = -L./ -Llibs/ -lmingw32 -lglew32 -lglfw3 -lglu32 -lopengl32 -lktx -lsoft_oal -pthread -lgvc -lcgraph -lcdt -lluajit -llua51 -lassimp -lJolt
+	LIBFLAGS = -L./ -Llibs/ -lmingw32 -lglew32 -lglfw3 -lglu32 -lopengl32 -lktx -lsoft_oal -pthread -lluajit -llua51 -lassimp -lJolt
 	LINKFLAGS = ../Sanctia-Release/libglfw3.a ../Sanctia-Release/libglfw3dll.a
 	VULPINE_LIB_NAME = libvulpineEngine_WIN64.a
 else
