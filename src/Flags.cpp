@@ -1590,13 +1590,14 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
                 return std::make_shared<FlagRefNode>(value.substr(3, value.length() - 4), true, column, column + value.size() - 1);
             if (value.length() >= 3 && value[0] == '$' && value[1] == '{' && value.back() == '}')
                 return std::make_shared<FlagRefNode>(value.substr(2, value.length() - 3), false, column, column + value.size() - 1);
+            if (std::isalpha((unsigned char)value[0]) || value[0] == '_')
+                return std::make_shared<FlagRefNode>(value, false, column, column + value.size() - 1);
             reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1,
-                "unrecognized value '" + value + "' (flags are written ${name}, strings in quotes)");
+                "unrecognized value '" + value + "' (flag names start with a letter or '_', use ${...} for other names)");
             return nullptr;
         }
         case FUNCTION:
         {
-
             size_t parenOpenPos = value.find('(');
             if (parenOpenPos == std::string::npos || value.back() != ')') {
                 reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1, "malformed function call");
