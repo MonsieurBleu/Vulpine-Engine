@@ -295,6 +295,10 @@ void VulpineTextOutput::write(const char *src, int wsize)
 
     memcpy(readhead, src, wsize);
 
+    for(int i = 0; i < wsize; i++)
+        if(readhead[i] == '\a')
+            readhead[i] = '\\';
+
     readhead += wsize;
 }
 
@@ -387,6 +391,36 @@ PARSER_WRITE(float)
 
 PARSER_READ(float)
 {
+    {
+        int i = 0;
+        bool doAtof = false;
+
+        for(; buff[i] != '\0'; i++)
+        {
+            switch (i) {
+                case 0 :
+                case 10 :
+                    if(buff[i] != '+' and buff[i] != '-') doAtof = true;
+                break;
+    
+                case 2 :
+                    if(buff[i] != '.')  doAtof = true;
+                break;
+    
+                case 9 :
+                    if(buff[i] != 'e')  doAtof = true;
+                break;
+            }
+        }
+
+        if(doAtof)
+        {
+            float f = atof(buff);
+            buff += i;
+            return f;
+        }
+    }
+
     #define Pcmpt10p(n) 1e##n##0f, 1e##n##1f, 1e##n##2f, 1e##n##3f, 1e##n##4f, 1e##n##5f, 1e##n##6f, 1e##n##7f, 1e##n##8f, 1e##n##9f 
     #define Pcmpt10n(n) 1e-##n##0f, 1e-##n##1f, 1e-##n##2f, 1e-##n##3f, 1e-##n##4f, 1e-##n##5f, 1e-##n##6f, 1e-##n##7f, 1e-##n##8f, 1e-##n##9f 
 
