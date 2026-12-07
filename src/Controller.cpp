@@ -296,7 +296,7 @@ void OrbitController::mouseEvent(vec2 dir, GLFWwindow* window)
             vec3 off = speed*right*dir.x - speed*up*dir.y;
             position += off;
 
-            globals.currentCamera->setPosition(globals.currentCamera->getPosition() + off);
+            // globals.currentCamera->setPosition(globals.currentCamera->getPosition() + off);
         }
         else
 
