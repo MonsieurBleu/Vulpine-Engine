@@ -607,6 +607,7 @@ Flag& Loader<Flag>::loadFromInfos()
     std::string flagListName = buff->read();
 
     r = Loader<Flags>::get(flagListName)[name];
+    Flags::attachHooks(name, r);
 
     EXIT_ROUTINE_AND_RETURN
 }

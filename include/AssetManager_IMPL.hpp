@@ -74,6 +74,9 @@ void loadAllModdedAssetsInfos(const char *filename)
     LOAD_ALL_DATA(Flags)
     LOAD_ALL(Flag)
 
+    // will print an error if a hook targets a flag that doesn't exist
+    Flags::reportDormantHooks();
+
     LOAD_ALL(AudioFile)
 
     #ifdef GAME_SPECIFIC_TYPES_LOAD

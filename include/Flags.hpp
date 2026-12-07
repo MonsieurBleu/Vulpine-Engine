@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetManager.hpp"
+#include "Blueprint/EngineBlueprintUI.hpp"
 #include "Globals.hpp"
 #include "MappedEnum.hpp"
 #include "Scripting/ScriptInstance.hpp"
@@ -105,12 +106,19 @@ struct ScriptNameWrapper {
     std::string scriptName;
 };
 
+struct FlagHookList;
+
 struct FlagData : std::enable_shared_from_this<FlagData> {
     GENERATE_ENUM_FAST_REVERSE(Type,
         INT,
         FLOAT,
         STRING,
         BOOL,
+        ENTITY,
+        VECTOR2,
+        VECTOR3,
+        VECTOR4,
+        QUAT,
         NONE);
     Type type;
     bool isScripted = false;
@@ -156,10 +164,41 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
 
     bool isComputed() const { return isScripted || isLogicBlock || isTemplate; }
 
-    virtual int as_int() = 0;
-    virtual float as_float() = 0;
-    virtual std::string as_string() = 0;
-    virtual bool as_bool() = 0;
+    static void invalidateHookCache();
+
+    std::atomic<FlagHookList*> hooks { nullptr };
+
+    bool isHooked() const { return hooks.load(std::memory_order_relaxed) != nullptr; }
+
+    int as_int()            { return isHooked() ? hookedInt()    : raw_int();    }
+    float as_float()        { return isHooked() ? hookedFloat()  : raw_float();  }
+    std::string as_string() { return isHooked() ? hookedString() : raw_string(); }
+    bool as_bool()          { return isHooked() ? hookedBool()   : raw_bool();   }
+    // EntityRef as_entity()   { return isHooked() ? hookedEntity() : raw_entity(); }
+    // vec2 as_vec2()          { return isHooked() ? hookedVec2()   : raw_vec2();   }
+    // vec3 as_vec3()          { return isHooked() ? hookedVec3()   : raw_vec3();   }
+    // vec4 as_vec4()          { return isHooked() ? hookedVec4()   : raw_vec4();   }
+    // quat as_quat()          { return isHooked() ? hookedQuat()   : raw_quat();   }
+
+    virtual int raw_int()            = 0;
+    virtual float raw_float()        = 0;
+    virtual std::string raw_string() = 0;
+    virtual bool raw_bool()          = 0;
+    // virtual EntityRef raw_entity()   = 0;
+    // virtual vec2 raw_vec2()          = 0;
+    // virtual vec3 raw_vec3()          = 0;
+    // virtual vec4 raw_vec4()          = 0;
+    // virtual quat raw_quat()          = 0;
+
+    int hookedInt();
+    float hookedFloat();
+    std::string hookedString();
+    bool hookedBool();
+    EntityRef hookedEntity();
+    vec2 hookedVec2();
+    vec3 hookedVec3();
+    vec4 hookedVec4();
+    quat hookedQuat();
 
     std::string typeToString();
     typedef std::shared_ptr<FlagData> FlagDataPtr;
@@ -233,13 +272,20 @@ struct IntFlag : FlagData {
     {
     }
 
-    int as_int() override { return value; }
+    int raw_int() override { return value; }
 
-    float as_float() override { return static_cast<float>(value); }
+    float raw_float() override { return static_cast<float>(value); }
 
-    std::string as_string() override { return std::to_string(value); }
+    std::string raw_string() override { return std::to_string(value); }
 
-    bool as_bool() override { return value != 0; }
+    bool raw_bool() override { return value != 0; }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { return vec2(raw_int()); }
+    // vec3 raw_vec3() override { return vec3(raw_int()); }
+    // vec4 raw_vec4() override { return vec4(raw_int()); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct IntScriptFlag : ScriptFlag<int> {
@@ -248,10 +294,17 @@ struct IntScriptFlag : ScriptFlag<int> {
     {
     }
 
-    int as_int() override { return get(); }
-    float as_float() override { return static_cast<float>(as_int()); }
-    std::string as_string() override { return std::to_string(as_int()); }
-    bool as_bool() override { return as_int() != 0; }
+    int raw_int() override { return get(); }
+    float raw_float() override { return static_cast<float>(raw_int()); }
+    std::string raw_string() override { return std::to_string(raw_int()); }
+    bool raw_bool() override { return raw_int() != 0; }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { return vec2(raw_int()); }
+    // vec3 raw_vec3() override { return vec3(raw_int()); }
+    // vec4 raw_vec4() override { return vec4(raw_int()); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct FloatFlag : FlagData {
@@ -263,10 +316,17 @@ struct FloatFlag : FlagData {
     {
     }
 
-    int as_int() override { return static_cast<int>(value); }
-    float as_float() override { return value; }
-    std::string as_string() override { return std::to_string(value); }
-    bool as_bool() override { return value != 0.0f; }
+    int raw_int() override { return static_cast<int>(value); }
+    float raw_float() override { return value; }
+    std::string raw_string() override { return std::to_string(value); }
+    bool raw_bool() override { return value != 0.0f; }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { return vec2(raw_float()); }
+    // vec3 raw_vec3() override { return vec3(raw_float()); }
+    // vec4 raw_vec4() override { return vec4(raw_float()); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct FloatScriptFlag : ScriptFlag<float> {
@@ -275,10 +335,17 @@ struct FloatScriptFlag : ScriptFlag<float> {
     {
     }
 
-    float as_float() override { return get(); }
-    int as_int() override { return static_cast<int>(as_float()); }
-    std::string as_string() override { return std::to_string(as_float()); }
-    bool as_bool() override { return as_float() != 0.0f; }
+    float raw_float() override { return get(); }
+    int raw_int() override { return static_cast<int>(raw_float()); }
+    std::string raw_string() override { return std::to_string(raw_float()); }
+    bool raw_bool() override { return raw_float() != 0.0f; }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { return vec2(raw_float()); }
+    // vec3 raw_vec3() override { return vec3(raw_float()); }
+    // vec4 raw_vec4() override { return vec4(raw_float()); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct StrFlag : FlagData {
@@ -290,7 +357,7 @@ struct StrFlag : FlagData {
     {
     }
 
-    int as_int() override
+    int raw_int() override
     {
         try {
             return std::stoi(value);
@@ -300,7 +367,7 @@ struct StrFlag : FlagData {
         }
     }
 
-    float as_float() override
+    float raw_float() override
     {
         try {
             return std::stof(value);
@@ -310,13 +377,20 @@ struct StrFlag : FlagData {
         }
     }
 
-    std::string as_string() override { return value; }
+    std::string raw_string() override { return value; }
 
-    bool as_bool() override
+    bool raw_bool() override
     {
         WARNING_MESSAGE("Converting string to bool, this is probably not what you want, returning true if not empty");
         return !value.empty();
     }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec2 is undefined."); return vec2(); }
+    // vec3 raw_vec3() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec3 is undefined."); return vec3(); }
+    // vec4 raw_vec4() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec4 is undefined."); return vec4(); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct StrTemplateFlag : StrFlag {
@@ -326,10 +400,17 @@ struct StrTemplateFlag : StrFlag {
         isTemplate = true;
     }
 
-    std::string as_string() override;
-    int as_int() override;
-    float as_float() override;
-    bool as_bool() override { return !as_string().empty(); }
+    std::string raw_string() override;
+    int raw_int() override;
+    float raw_float() override;
+    bool raw_bool() override { return !raw_string().empty(); }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec2 is undefined."); return vec2(); }
+    // vec3 raw_vec3() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec3 is undefined."); return vec3(); }
+    // vec4 raw_vec4() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec4 is undefined."); return vec4(); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct StrScriptFlag : ScriptFlag<std::string> {
@@ -338,29 +419,36 @@ struct StrScriptFlag : ScriptFlag<std::string> {
     {
     }
 
-    std::string as_string() override { return get(); }
+    std::string raw_string() override { return get(); }
 
-    int as_int() override
+    int raw_int() override
     {
         try {
-            return std::stoi(as_string());
+            return std::stoi(raw_string());
         } catch (...) {
-            WARNING_MESSAGE("Failed to convert string to int: " + as_string());
+            WARNING_MESSAGE("Failed to convert string to int: " + raw_string());
             return 0;
         }
     }
 
-    float as_float() override
+    float raw_float() override
     {
         try {
-            return std::stof(as_string());
+            return std::stof(raw_string());
         } catch (...) {
-            WARNING_MESSAGE("Failed to convert string to float: " + as_string());
+            WARNING_MESSAGE("Failed to convert string to float: " + raw_string());
             return 0.0f;
         }
     }
 
-    bool as_bool() override { return !as_string().empty(); }
+    bool raw_bool() override { return !raw_string().empty(); }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec2 is undefined."); return vec2(); }
+    // vec3 raw_vec3() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec3 is undefined."); return vec3(); }
+    // vec4 raw_vec4() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec4 is undefined."); return vec4(); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct BoolFlag : FlagData {
@@ -372,10 +460,17 @@ struct BoolFlag : FlagData {
     {
     }
 
-    int as_int() override { return value ? 1 : 0; }
-    float as_float() override { return value ? 1.0f : 0.0f; }
-    std::string as_string() override { return value ? "true" : "false"; }
-    bool as_bool() override { return value; }
+    int raw_int() override { return value ? 1 : 0; }
+    float raw_float() override { return value ? 1.0f : 0.0f; }
+    std::string raw_string() override { return value ? "true" : "false"; }
+    bool raw_bool() override { return value; }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec2 is undefined."); return vec2(); }
+    // vec3 raw_vec3() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec3 is undefined."); return vec3(); }
+    // vec4 raw_vec4() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec4 is undefined."); return vec4(); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct BoolScriptFlag : ScriptFlag<bool> {
@@ -386,10 +481,17 @@ struct BoolScriptFlag : ScriptFlag<bool> {
     {
     }
 
-    bool as_bool() override { return get(); }
-    int as_int() override { return as_bool() ? 1 : 0; }
-    float as_float() override { return as_bool() ? 1.0f : 0.0f; }
-    std::string as_string() override { return as_bool() ? "true" : "false"; }
+    bool raw_bool() override { return get(); }
+    int raw_int() override { return raw_bool() ? 1 : 0; }
+    float raw_float() override { return raw_bool() ? 1.0f : 0.0f; }
+    std::string raw_string() override { return raw_bool() ? "true" : "false"; }
+    
+    // EntityRef raw_entity() override { WARNING_MESSAGE("Converting ", typeToString(), " to entity pointer is undefined."); return nullptr; }
+
+    // vec2 raw_vec2() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec2 is undefined."); return vec2(); }
+    // vec3 raw_vec3() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec3 is undefined."); return vec3(); }
+    // vec4 raw_vec4() override { WARNING_MESSAGE("Converting ", typeToString(), " to vec4 is undefined."); return vec4(); }
+    // quat raw_quat() override { WARNING_MESSAGE("Converting ", typeToString(), " to quat is undefined."); return quat(); }
 };
 
 struct Flag {
@@ -403,6 +505,30 @@ struct Flag {
     {
     }
 
+    FlagHookList* hooks = nullptr;
+
+    Flag(const Flag& other) = default;
+
+    Flag& operator=(const Flag& other)
+    {
+        setData(other.flag);
+        return *this;
+    }
+
+    Flag& operator=(FlagDataPtr data)
+    {
+        setData(std::move(data));
+        return *this;
+    }
+
+    void setData(FlagDataPtr data)
+    {
+        flag = std::move(data);
+        FlagData::invalidateHookCache();
+        if (flag && hooks)
+            flag->hooks.store(hooks, std::memory_order_relaxed);
+    }
+
     Flag& operator=(int v)
     {
         if (flag) {
@@ -411,7 +537,7 @@ struct Flag {
                 return *this;
             }
         }
-        flag = FlagData::MakeFlag(v);
+        setData(FlagData::MakeFlag(v));
         return *this;
     }
 
@@ -423,7 +549,7 @@ struct Flag {
                 return *this;
             }
         }
-        flag = FlagData::MakeFlag(v);
+        setData(FlagData::MakeFlag(v));
         return *this;
     }
 
@@ -435,7 +561,7 @@ struct Flag {
                 return *this;
             }
         }
-        flag = FlagData::MakeFlag(v);
+        setData(FlagData::MakeFlag(v));
         return *this;
     }
 
@@ -447,7 +573,7 @@ struct Flag {
                 return *this;
             }
         }
-        flag = FlagData::MakeFlag(std::string(v));
+        setData(FlagData::MakeFlag(std::string(v)));
         return *this;
     }
 
@@ -459,7 +585,7 @@ struct Flag {
                 return *this;
             }
         }
-        flag = FlagData::MakeFlag(v);
+        setData(FlagData::MakeFlag(v));
         return *this;
     }
 
@@ -495,6 +621,46 @@ struct Flag {
     {
         return flag ? flag->as_string() : "";
     }
+
+    // operator EntityRef() const
+    // {
+    //     return flag ? flag->as_entity() : nullptr;
+    // }
+
+    // operator vec2() const
+    // {
+    //     return flag ? flag->as_vec2() : vec2();
+    // }
+    
+    // operator vec3() const
+    // {
+    //     return flag ? flag->as_vec3() : vec3();
+    // }
+
+    // operator vec4() const
+    // {
+    //     return flag ? flag->as_vec4() : vec4();
+    // }
+
+    // operator quat() const
+    // {
+    //     return flag ? flag->as_quat() : quat();
+    // }
+};
+
+struct HookPriority {
+    static constexpr int Base = -100;
+    static constexpr int VeryHigh = Base;
+    static constexpr int Additive = 0;
+    static constexpr int High = Additive;
+    static constexpr int Multiplicative = 100;
+    static constexpr int Low = Multiplicative;
+    static constexpr int Override = 200;
+    static constexpr int VeryLow = Override;
+    static constexpr int Default = High;
+
+    static bool parse(std::string_view text, int& out);
+    static std::string name(int priority);
 };
 
 class Flags {
@@ -510,6 +676,17 @@ public:
 
     static Flag& flag(const std::string& name) { return getFlag(name); }
     Flag& flagLocal(const std::string& name) { return getFlagLocal(name); }
+
+    static bool addHook(const std::string& name, const std::string& target, const std::string& expression, int priority = HookPriority::Default, const std::string& group = "");
+    static bool removeHook(const std::string& name);
+    static bool setHookPriority(const std::string& name, int priority);
+    static bool isHookNative(const std::string& name);
+    static bool setHookEnabled(const std::string& name, bool enabled);
+    static void setGroupEnabled(const std::string& group, bool enabled);
+    static void removeGroup(const std::string& group);
+    static void attachHooks(const std::string& name, Flag& slot);
+    static void reattachHooks();
+    static void reportDormantHooks();
 
     template <typename T>
     void setFlag(const std::string& flag, T value)
@@ -606,6 +783,14 @@ public:
             float f;
             bool b;
             SharedString* str;
+            
+            const EntityRef* e; // pointer to smart pointer :(
+
+            vec2  v2;
+            const vec3* v3;
+            const vec4* v4;
+            const quat* q;
+
             uint64_t raw;
         };
 
@@ -674,7 +859,8 @@ public:
                 case FlagData::INT: return i;
                 case FlagData::FLOAT: return static_cast<int>(f);
                 case FlagData::BOOL: return b ? 1 : 0;
-                default: return stringToInt();
+                case FlagData::STRING: return stringToInt();
+                default: return 0;
             }
         }
 
@@ -684,7 +870,8 @@ public:
                 case FlagData::INT: return static_cast<float>(i);
                 case FlagData::FLOAT: return f;
                 case FlagData::BOOL: return b ? 1.0f : 0.0f;
-                default: return stringToFloat();
+                case FlagData::STRING: return stringToFloat();
+                default: return 0.0f;
             }
         }
 
@@ -697,6 +884,12 @@ public:
                 case FlagData::STRING: return str != nullptr;
                 default: return false;
             }
+        }
+
+        const EntityRef* asEntity() const
+        {
+            if (type == FlagData::ENTITY) return e;
+            else return nullptr;
         }
 
         std::string asString() const;
@@ -910,6 +1103,19 @@ private:
         mutable std::atomic<uint32_t> slotGeneration { 0 };
 
         FlagData* resolve() const;
+        Value evaluate() const override;
+    };
+
+    struct TildeNode : OperationNode {
+        size_t column;
+
+        TildeNode(size_t start)
+            : column(start)
+        {
+            nodeType = VALUE;
+            expectedChildren = 0;
+        }
+
         Value evaluate() const override;
     };
 
@@ -1135,11 +1341,26 @@ public:
             LE_CONST           = 0x1e,
             GT_CONST           = 0x1f,
             GE_CONST           = 0x20,
+
+            LOAD_TILDE         = 0x21,
         };
 
         bool build(const OperationNodePtr& root);
         Value evaluate() const;
         bool isBuilt() const { return !program.empty(); }
+
+        struct NativeOperand {
+            enum Kind : u8 { TILDE, CONSTANT, FLAG } kind = TILDE;
+            u16 index = 0;
+        };
+
+        struct NativeHook {
+            Opcode op = RETURN;
+            NativeOperand lhs, rhs;
+        };
+
+        bool matchNativeHook(NativeHook& out) const;
+        bool evaluateNativeHook(const NativeHook& hook, const Value& tilde, Value& out) const;
 
     private:
         struct FlagEntry {
@@ -1228,6 +1449,7 @@ public:
 
         bool isValid() const { return valid; }
         const std::string& getSource() const { return source; }
+        const LogicBytecode* getBytecode() const { return root ? nullptr : &bytecode; }
 
         FlagDataPtr evaluate(bool* success = nullptr, std::string* fileName = nullptr) const;
         Value evaluateValue(bool* success = nullptr, std::string* fileName = nullptr) const;
@@ -1275,10 +1497,10 @@ struct LogicFlag : FlagData {
 
     LogicBlock::Value evaluateValue();
 
-    int as_int() override { return evaluateValue().asInt(); }
-    float as_float() override { return evaluateValue().asFloat(); }
-    std::string as_string() override { return evaluateValue().asString(); }
-    bool as_bool() override { return evaluateValue().asBool(); }
+    int raw_int() override { return evaluateValue().asInt(); }
+    float raw_float() override { return evaluateValue().asFloat(); }
+    std::string raw_string() override { return evaluateValue().asString(); }
+    bool raw_bool() override { return evaluateValue().asBool(); }
 
 private:
     static inline std::mutex compileMutex;
@@ -1315,6 +1537,41 @@ struct StrLogicFlag : LogicFlag {
 struct BoolLogicFlag : LogicFlag {
     BoolLogicFlag(const std::string& logic)
         : LogicFlag(BOOL, logic)
+    {
+    }
+};
+
+struct EntityLogicFlag : LogicFlag {
+    EntityLogicFlag(const std::string& logic)
+        : LogicFlag(ENTITY, logic)
+    {
+    }
+};
+
+struct Vec2LogicFlag : LogicFlag {
+    Vec2LogicFlag(const std::string& logic)
+        : LogicFlag(VECTOR2, logic)
+    {
+    }
+};
+
+struct Vec3LogicFlag : LogicFlag {
+    Vec3LogicFlag(const std::string& logic)
+        : LogicFlag(VECTOR3, logic)
+    {
+    }
+};
+
+struct Vec4LogicFlag : LogicFlag {
+    Vec4LogicFlag(const std::string& logic)
+        : LogicFlag(VECTOR4, logic)
+    {
+    }
+};
+
+struct QuatLogicFlag : LogicFlag {
+    QuatLogicFlag(const std::string& logic)
+        : LogicFlag(QUAT, logic)
     {
     }
 };

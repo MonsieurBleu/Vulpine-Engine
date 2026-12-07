@@ -2,9 +2,12 @@
 #include "AssetManager.hpp"
 #include "AssetManagerUtils.hpp"
 #include "Utils.hpp"
+#include <algorithm>
 #include <cctype>
+#include <mutex>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
 #include <iostream>
 
 thread_local ErrorInfos vError;
@@ -39,7 +42,7 @@ FlagData& FlagData::operator= <bool>(const ScriptNameWrapper& v);
 template <>
 Flag& Flag::operator= <int>(const ScriptNameWrapper& v)
 {
-    flag = FlagData::MakeFlagFromScript<int>(v.scriptName);
+    setData(FlagData::MakeFlagFromScript<int>(v.scriptName));
 
     return *this;
 }
@@ -47,21 +50,21 @@ Flag& Flag::operator= <int>(const ScriptNameWrapper& v)
 template <>
 Flag& Flag::operator= <float>(const ScriptNameWrapper& v)
 {
-    flag = FlagData::MakeFlagFromScript<float>(v.scriptName);
+    setData(FlagData::MakeFlagFromScript<float>(v.scriptName));
     return *this;
 }
 
 template <>
 Flag& Flag::operator= <std::string>(const ScriptNameWrapper& v)
 {
-    flag = FlagData::MakeFlagFromScript<std::string>(v.scriptName);
+    setData(FlagData::MakeFlagFromScript<std::string>(v.scriptName));
     return *this;
 }
 
 template <>
 Flag& Flag::operator= <bool>(const ScriptNameWrapper& v)
 {
-    flag = FlagData::MakeFlagFromScript<bool>(v.scriptName);
+    setData(FlagData::MakeFlagFromScript<bool>(v.scriptName));
     return *this;
 }
 
@@ -129,14 +132,14 @@ FlagDataPtr FlagData::MakeFlagFromLogicBlock<bool>(const std::string& logicBlock
     return std::make_shared<BoolLogicFlag>(logicBlock);
 }
 
-std::string StrTemplateFlag::as_string()
+std::string StrTemplateFlag::raw_string()
 {
     return LogicBlock::expandTemplate(value);
 }
 
-int StrTemplateFlag::as_int()
+int StrTemplateFlag::raw_int()
 {
-    std::string s = as_string();
+    std::string s = raw_string();
     try {
         return std::stoi(s);
     } catch (...) {
@@ -145,9 +148,9 @@ int StrTemplateFlag::as_int()
     }
 }
 
-float StrTemplateFlag::as_float()
+float StrTemplateFlag::raw_float()
 {
-    std::string s = as_string();
+    std::string s = raw_string();
     try {
         return std::stof(s);
     } catch (...) {
@@ -165,7 +168,15 @@ Flag& Flags::getFlag(const std::string& name) {
     // [name] = Flag();
     // return [name];
 
-    return Loader<Flag>::get(name, true);
+    // return Loader<Flag>::get(name, true);
+
+    if (Flag* slot = Loader<Flag>::getIfExist(name))
+        return *slot;
+    if (Loader<Flag>::loadingInfos.count(name))
+        return Loader<Flag>::get(name);
+    Flag& slot = Loader<Flag>::loadedAssets[name];
+    attachHooks(name, slot);
+    return slot;
 }
 
 Flag& Flags::getFlagLocal(const std::string& name) {
@@ -174,6 +185,7 @@ Flag& Flags::getFlagLocal(const std::string& name) {
 
 FlagData& FlagData::operator=(int v)
 {
+    invalidateHookCache();
     if(type != INT) {
         WARNING_MESSAGE("Trying to assign int to non-int Flag");
         return *this;
@@ -195,6 +207,7 @@ FlagData& FlagData::operator=(int v)
 
 FlagData& FlagData::operator=(float v)
 {
+    invalidateHookCache();
     if(type != FLOAT) {
         WARNING_MESSAGE("Trying to assign float to non-float Flag");
         return *this;
@@ -216,6 +229,7 @@ FlagData& FlagData::operator=(float v)
 
 FlagData& FlagData::operator=(const std::string& v)
 {
+    invalidateHookCache();
     if(type != STRING) {
         WARNING_MESSAGE("Trying to assign string to non-string Flag");
         return *this;
@@ -243,6 +257,7 @@ FlagData& FlagData::operator=(const std::string& v)
 
 FlagData& FlagData::operator=(bool v)
 {
+    invalidateHookCache();
     if(type != BOOL) {
         WARNING_MESSAGE("Trying to assign bool to non-bool Flag");
         return *this;
@@ -369,7 +384,7 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
                     s = pair.second->typeToString() + " \"" + pair.first + "\" \"$(" + static_cast<LogicFlag*>(pair.second.flag.get())->getLogicBlock() + ")\"";
                 }
                 else {
-                    s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + pair.second->as_string() + "\"";
+                    s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + pair.second->raw_string() + "\"";
                 }
                 out->Entry();
                 out->write(CONST_STRING_SIZED(s));
@@ -502,6 +517,27 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                         WARNING_MESSAGE("Unsupported flag type: " + std::string(typeStr));
                         break;
                 }
+            }
+        } else if (strcmp(member, "Hooks") == 0) {
+            while (NEW_VALUE) {
+                std::string kind = buff->read();
+                if (kind != "hook") {
+                    WARNING_MESSAGE("Unknown hook entry '" + kind + "', expected 'hook'");
+                    continue;
+                }
+                std::string hookName = buff->read();
+                std::string target = buff->read();
+                std::string expression = buff->read();
+                int priority = HookPriority::Default;
+                if (!(expression.size() >= 2 && expression[0] == '$' && expression[1] == '(')) {
+                    if (!HookPriority::parse(expression, priority))
+                        WARNING_MESSAGE("Invalid priority '" + expression + "' in hook '" + hookName + "'. Use a number or base, additive, multiplicative, override (or very_high, high, low, very_low), with an optional offset such as additive+2");
+                    expression = buff->read();
+                }
+                if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
+                    expression = expression.substr(2, expression.size() - 3);
+                if (!Flags::addHook(hookName, target, expression, priority))
+                    WARNING_MESSAGE("Invalid expression in hook '" + hookName + "'");
             }
         } else if (strcmp(member, "ScriptFlags") == 0) {
             while (NEW_VALUE) {
@@ -737,13 +773,13 @@ FlagDataPtr FlagData::clone()
     else {
         switch (type) {
             case INT:
-                return FlagData::MakeFlag(as_int());
+                return FlagData::MakeFlag(raw_int());
             case FLOAT:
-                return FlagData::MakeFlag(as_float());
+                return FlagData::MakeFlag(raw_float());
             case STRING:
-                return FlagData::MakeFlag(as_string());
+                return FlagData::MakeFlag(raw_string());
             case BOOL:
-                return FlagData::MakeFlag(as_bool());
+                return FlagData::MakeFlag(raw_bool());
             default:
                 WARNING_MESSAGE("Unsupported flag type for cloning");
                 return nullptr;
@@ -1107,8 +1143,438 @@ FlagDataPtr LogicBlock::Value::toFlag() const
     }
 }
 
+struct FlagHook {
+    std::string name;
+    std::string target;
+    std::string group;
+    int priority = HookPriority::Default;
+    std::shared_ptr<const LogicBlock::Expression> expression;
+    const LogicBlock::LogicBytecode* nativeCode = nullptr;
+    LogicBlock::LogicBytecode::NativeHook native;
+    std::atomic<bool> enabled { true };
+};
+
+typedef std::shared_ptr<FlagHook> FlagHookPtr;
+typedef std::vector<FlagHookPtr> FlagHookVector;
+
+struct FlagHookList {
+    std::mutex mutex;
+    std::shared_ptr<const FlagHookVector> hooks = std::make_shared<const FlagHookVector>();
+
+    std::shared_ptr<const FlagHookVector> snapshot()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return hooks;
+    }
+
+    template <typename F>
+    void modify(F&& f)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto copy = std::make_shared<FlagHookVector>(*hooks);
+        f(*copy);
+        hooks = std::move(copy);
+    }
+};
+
+namespace {
+
+struct HookRegistry {
+    std::mutex mutex;
+    std::unordered_map<std::string, FlagHookPtr> byName;
+    std::unordered_map<std::string, std::unique_ptr<FlagHookList>> byTarget;
+    std::unordered_map<std::string, std::vector<FlagHookPtr>> byGroup;
+};
+
+HookRegistry& hookRegistry()
+{
+    static HookRegistry registry;
+    return registry;
+}
+
+struct HookFrame {
+    FlagData* flag;
+    const FlagHook* const* chain;
+    size_t level;
+    bool hasTilde = false;
+    Value tilde;
+};
+
+thread_local HookFrame* currentHookFrame = nullptr;
+constexpr size_t MAX_ACTIVE_HOOKED_FLAGS = 128;
+thread_local const FlagData* flagsInHooks[MAX_ACTIVE_HOOKED_FLAGS];
+thread_local size_t flagsInHooksCount = 0;
+
+constexpr size_t HOOK_CACHE_SIZE = 8;
+
+struct HookCacheEntries {
+    const FlagData* flags[HOOK_CACHE_SIZE];
+    Value values[HOOK_CACHE_SIZE];
+};
+
+thread_local int hookCacheDepth = 0;
+thread_local size_t hookCacheCount = 0;
+thread_local HookCacheEntries hookCache;
+
+void clearHookCache()
+{
+    HookCacheEntries& cache = hookCache;
+    for (size_t i = 0; i < hookCacheCount; i++)
+        cache.values[i] = Value();
+    hookCacheCount = 0;
+}
+
+struct HookCacheScope {
+    HookCacheScope() { hookCacheDepth++; }
+    ~HookCacheScope()
+    {
+        if (--hookCacheDepth == 0 && hookCacheCount)
+            clearHookCache();
+    }
+};
+
+struct HookFrameMask {
+    HookFrame* saved = currentHookFrame;
+    HookFrameMask() { currentHookFrame = nullptr; }
+    ~HookFrameMask() { currentHookFrame = saved; }
+};
+
+Value rawValue(FlagData& flag)
+{
+    if (flag.isLogicBlock)
+        return static_cast<LogicFlag&>(flag).evaluateValue();
+    switch (flag.type) {
+        case FlagData::INT: return Value(flag.raw_int());
+        case FlagData::FLOAT: return Value(flag.raw_float());
+        case FlagData::BOOL: return Value(flag.raw_bool());
+        case FlagData::STRING: return Value(flag.raw_string());
+        default: return Value();
+    }
+}
+
+Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_t level, Value* tilde);
+
+Value evaluateHookLevel(FlagData& flag, const FlagHook* const* chain, size_t level)
+{
+    if (level == 0)
+        return rawValue(flag);
+
+    const FlagHook* hook = chain[level - 1];
+    if (hook->nativeCode) {
+        Value tilde = evaluateHookLevel(flag, chain, level - 1);
+        Value result;
+        if (hook->nativeCode->evaluateNativeHook(hook->native, tilde, result))
+            return result.type == flag.type ? result : result.convertTo(flag.type);
+        return evaluateHookExpression(flag, chain, level, &tilde);
+    }
+    return evaluateHookExpression(flag, chain, level, nullptr);
+}
+
+Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_t level, Value* tilde)
+{
+    const FlagHook* hook = chain[level - 1];
+    HookFrame frame { &flag, chain, level, false, Value() };
+    if (tilde) {
+        frame.hasTilde = true;
+        frame.tilde = std::move(*tilde);
+    }
+
+    struct Restore {
+        HookFrame* previous;
+        ~Restore() { currentHookFrame = previous; }
+    } restore { currentHookFrame };
+    currentHookFrame = &frame;
+
+    return hook->expression->evaluateValue().convertTo(flag.type);
+}
+
+Value hookedValue(FlagData& flag)
+{
+    size_t active = flagsInHooksCount;
+    for (size_t i = 0; i < active; i++)
+        if (flagsInHooks[i] == &flag)
+            return rawValue(flag);
+    if (active == MAX_ACTIVE_HOOKED_FLAGS)
+        return rawValue(flag);
+
+    bool cacheable = hookCacheDepth > 0 && active == 0;
+    if (cacheable) {
+        HookCacheEntries& cache = hookCache;
+        for (size_t i = 0; i < hookCacheCount; i++)
+            if (cache.flags[i] == &flag)
+                return cache.values[i];
+    }
+
+    std::shared_ptr<const FlagHookVector> hooks = flag.hooks.load(std::memory_order_relaxed)->snapshot();
+    constexpr size_t INLINE_HOOKS = 16;
+    const FlagHook* inlineChain[INLINE_HOOKS];
+    std::vector<const FlagHook*> heapChain;
+    const FlagHook** chain = inlineChain;
+    if (hooks->size() > INLINE_HOOKS) {
+        heapChain.resize(hooks->size());
+        chain = heapChain.data();
+    }
+    size_t count = 0;
+    for (const FlagHookPtr& hook : *hooks)
+        if (hook->enabled.load(std::memory_order_relaxed))
+            chain[count++] = hook.get();
+    if (count == 0)
+        return rawValue(flag);
+
+    Value result;
+    {
+        flagsInHooks[flagsInHooksCount++] = &flag;
+        struct Pop {
+            ~Pop() { flagsInHooksCount--; }
+        } pop;
+        result = evaluateHookLevel(flag, chain, count);
+    }
+
+    if (cacheable && hookCacheCount < HOOK_CACHE_SIZE) {
+        HookCacheEntries& cache = hookCache;
+        cache.flags[hookCacheCount] = &flag;
+        cache.values[hookCacheCount] = result;
+        hookCacheCount++;
+    }
+    return result;
+}
+
+Value evaluateTilde(size_t column)
+{
+    HookFrame* frame = currentHookFrame;
+    if (!frame) {
+        reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' can only be used in a hook");
+        return Value(false);
+    }
+    if (!frame->hasTilde) {
+        Value value = evaluateHookLevel(*frame->flag, frame->chain, frame->level - 1);
+        frame->tilde = std::move(value);
+        frame->hasTilde = true;
+    }
+    return frame->tilde;
+}
+
+void attachHookList(Flag& slot, FlagHookList* list)
+{
+    slot.hooks = list;
+    if (slot.flag)
+        slot.flag->hooks.store(list, std::memory_order_relaxed);
+}
+
+void attachHookList(const std::string& target, FlagHookList* list)
+{
+    if (Flag* slot = Loader<Flag>::getIfExist(target))
+        attachHookList(*slot, list);
+}
+
+void insertByPriority(FlagHookVector& hooks, const FlagHookPtr& hook)
+{
+    auto at = std::upper_bound(hooks.begin(), hooks.end(), hook,
+        [](const FlagHookPtr& a, const FlagHookPtr& b) { return a->priority != b->priority ? a->priority < b->priority : a->name < b->name; });
+    hooks.insert(at, hook);
+}
+
+void detachHook(HookRegistry& registry, const FlagHookPtr& hook)
+{
+    auto list = registry.byTarget.find(hook->target);
+    if (list != registry.byTarget.end())
+        list->second->modify([&](FlagHookVector& hooks) {
+            hooks.erase(std::remove(hooks.begin(), hooks.end(), hook), hooks.end());
+        });
+    auto group = registry.byGroup.find(hook->group);
+    if (group != registry.byGroup.end()) {
+        auto& members = group->second;
+        members.erase(std::remove(members.begin(), members.end(), hook), members.end());
+        if (members.empty())
+            registry.byGroup.erase(group);
+    }
+}
+
+}
+
+void FlagData::invalidateHookCache()
+{
+    if (hookCacheCount)
+        clearHookCache();
+}
+
+int FlagData::hookedInt() { return hookedValue(*this).asInt(); }
+float FlagData::hookedFloat() { return hookedValue(*this).asFloat(); }
+std::string FlagData::hookedString() { return hookedValue(*this).asString(); }
+bool FlagData::hookedBool() { return hookedValue(*this).asBool(); }
+
+bool Flags::addHook(const std::string& name, const std::string& target, const std::string& expression, int priority, const std::string& group)
+{
+    std::shared_ptr<const LogicBlock::Expression> compiled = LogicBlock::Expression::compile(expression);
+    if (!compiled->isValid())
+        return false;
+
+    auto hook = std::make_shared<FlagHook>();
+    hook->name = name;
+    hook->target = target;
+    hook->group = group;
+    hook->priority = priority;
+    hook->expression = std::move(compiled);
+    if (const LogicBlock::LogicBytecode* code = hook->expression->getBytecode())
+        if (code->matchNativeHook(hook->native))
+            hook->nativeCode = code;
+
+    FlagData::invalidateHookCache();
+
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+
+    std::unique_ptr<FlagHookList>& list = registry.byTarget[target];
+    if (!list) {
+        list = std::make_unique<FlagHookList>();
+        attachHookList(target, list.get());
+    }
+
+    auto existing = registry.byName.find(name);
+    if (existing != registry.byName.end() && existing->second->target == target) {
+        FlagHookPtr old = existing->second;
+        hook->enabled.store(old->enabled.load());
+        list->modify([&](FlagHookVector& hooks) {
+            if (old->priority == priority) {
+                std::replace(hooks.begin(), hooks.end(), old, hook);
+                return;
+            }
+            hooks.erase(std::remove(hooks.begin(), hooks.end(), old), hooks.end());
+            insertByPriority(hooks, hook);
+        });
+        auto oldGroup = registry.byGroup.find(old->group);
+        if (oldGroup != registry.byGroup.end()) {
+            auto& members = oldGroup->second;
+            members.erase(std::remove(members.begin(), members.end(), old), members.end());
+            if (members.empty())
+                registry.byGroup.erase(oldGroup);
+        }
+    } else {
+        if (existing != registry.byName.end())
+            detachHook(registry, existing->second);
+        list->modify([&](FlagHookVector& hooks) { insertByPriority(hooks, hook); });
+    }
+
+    registry.byName[name] = hook;
+    if (!group.empty())
+        registry.byGroup[group].push_back(hook);
+    return true;
+}
+
+bool Flags::removeHook(const std::string& name)
+{
+    FlagData::invalidateHookCache();
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byName.find(name);
+    if (it == registry.byName.end())
+        return false;
+    detachHook(registry, it->second);
+    registry.byName.erase(it);
+    return true;
+}
+
+bool Flags::setHookPriority(const std::string& name, int priority)
+{
+    FlagData::invalidateHookCache();
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byName.find(name);
+    if (it == registry.byName.end())
+        return false;
+    FlagHookPtr hook = it->second;
+    if (hook->priority == priority)
+        return true;
+    registry.byTarget[hook->target]->modify([&](FlagHookVector& hooks) {
+        hooks.erase(std::remove(hooks.begin(), hooks.end(), hook), hooks.end());
+        hook->priority = priority;
+        insertByPriority(hooks, hook);
+    });
+    return true;
+}
+
+bool Flags::setHookEnabled(const std::string& name, bool enabled)
+{
+    FlagData::invalidateHookCache();
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byName.find(name);
+    if (it == registry.byName.end())
+        return false;
+    it->second->enabled.store(enabled, std::memory_order_relaxed);
+    return true;
+}
+
+void Flags::setGroupEnabled(const std::string& group, bool enabled)
+{
+    FlagData::invalidateHookCache();
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byGroup.find(group);
+    if (it == registry.byGroup.end())
+        return;
+    for (const FlagHookPtr& hook : it->second)
+        hook->enabled.store(enabled, std::memory_order_relaxed);
+}
+
+void Flags::removeGroup(const std::string& group)
+{
+    FlagData::invalidateHookCache();
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byGroup.find(group);
+    if (it == registry.byGroup.end())
+        return;
+    std::vector<FlagHookPtr> members = it->second;
+    for (const FlagHookPtr& hook : members) {
+        detachHook(registry, hook);
+        registry.byName.erase(hook->name);
+    }
+}
+
+bool Flags::isHookNative(const std::string& name)
+{
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byName.find(name);
+    return it != registry.byName.end() && it->second->nativeCode;
+}
+
+void Flags::attachHooks(const std::string& name, Flag& slot)
+{
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto it = registry.byTarget.find(name);
+    if (it != registry.byTarget.end())
+        attachHookList(slot, it->second.get());
+}
+
+void Flags::reattachHooks()
+{
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    for (auto& [target, list] : registry.byTarget)
+        attachHookList(target, list.get());
+}
+
+void Flags::reportDormantHooks()
+{
+    HookRegistry& registry = hookRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    for (auto& [name, hook] : registry.byName)
+        if (!Loader<Flag>::loadingInfos.count(hook->target) && !(Loader<Flag>::getIfExist(hook->target) && Loader<Flag>::getIfExist(hook->target)->flag))
+            WARNING_MESSAGE("Hook '" + name + "' targets the flag '" + hook->target + "', which doesn't exist");
+}
+
+LogicBlock::Value LogicBlock::TildeNode::evaluate() const
+{
+    return evaluateTilde(column);
+}
+
 LogicBlock::Value LogicBlock::Value::fromFlag(FlagData& flag)
 {
+    if (flag.isHooked())
+        return hookedValue(flag);
     if (flag.isLogicBlock)
         return static_cast<LogicFlag&>(flag).evaluateValue();
     if (!flag.isComputed()) {
@@ -1121,10 +1587,10 @@ LogicBlock::Value LogicBlock::Value::fromFlag(FlagData& flag)
         }
     }
     switch (flag.type) {
-        case FlagData::INT: return Value(flag.as_int());
-        case FlagData::FLOAT: return Value(flag.as_float());
-        case FlagData::BOOL: return Value(flag.as_bool());
-        case FlagData::STRING: return Value(flag.as_string());
+        case FlagData::INT: return Value(flag.raw_int());
+        case FlagData::FLOAT: return Value(flag.raw_float());
+        case FlagData::BOOL: return Value(flag.raw_bool());
+        case FlagData::STRING: return Value(flag.raw_string());
         default: return Value();
     }
 }
@@ -1142,6 +1608,7 @@ LogicBlock::Value LogicBlock::Value::defaultFor(FlagData::Type type)
 void LogicBlock::invalidateFlagReferences()
 {
     flagGeneration.fetch_add(1, std::memory_order_acq_rel);
+    Flags::reattachHooks();
 }
 
 namespace {
@@ -1505,6 +1972,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 continue;
             case ',':
                 return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected ',' outside of a function call");
+            case '~': push(Token::FLAG, "~", i, i); i++; continue;
             case '"':
             case '\'': {
                 size_t end = skipStringLiteral(str, i);
@@ -1531,7 +1999,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         size_t start = i;
         while (i < n) {
             char w = str[i];
-            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'", w))
+            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
                 break;
             if (w == '$' && i + 1 < n && str[i + 1] == '{')
                 break;
@@ -1590,6 +2058,8 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
                 return std::make_shared<FlagRefNode>(value.substr(3, value.length() - 4), true, column, column + value.size() - 1);
             if (value.length() >= 3 && value[0] == '$' && value[1] == '{' && value.back() == '}')
                 return std::make_shared<FlagRefNode>(value.substr(2, value.length() - 3), false, column, column + value.size() - 1);
+            if (value == "~")
+                return std::make_shared<TildeNode>(column);
             if (std::isalpha((unsigned char)value[0]) || value[0] == '_')
                 return std::make_shared<FlagRefNode>(value, false, column, column + value.size() - 1);
             reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1,
@@ -1598,6 +2068,7 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
         }
         case FUNCTION:
         {
+
             size_t parenOpenPos = value.find('(');
             if (parenOpenPos == std::string::npos || value.back() != ')') {
                 reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1, "malformed function call");
@@ -1991,6 +2462,7 @@ FlagDataPtr LogicBlock::evaluate(std::string_view expression)
     if (!root)
         return FlagData::MakeFlag("");
 
+    HookCacheScope cacheScope;
     return root->evaluate().toFlag();
 }
 
@@ -2014,6 +2486,7 @@ std::shared_ptr<const LogicBlock::Expression> LogicBlock::Expression::compile(st
 
 LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::string* fileName) const
 {
+    HookCacheScope cacheScope;
     Value result;
     bool ok = false;
     if (valid)
@@ -2040,6 +2513,7 @@ std::string LogicFlag::getLogicBlock() const
 
 void LogicFlag::setLogicBlock(const std::string& logic)
 {
+    FlagData::invalidateHookCache();
     std::lock_guard<std::mutex> lock(compileMutex);
     logicBlock = logic;
     expression.store(nullptr, std::memory_order_release);
@@ -2082,6 +2556,7 @@ LogicBlock::Value LogicFlag::evaluateValue()
         DepthGuard() { depth++; }
         ~DepthGuard() { depth--; }
     } guard;
+    HookFrameMask mask;
 
     return e->evaluateValue().convertTo(type);
 }
@@ -2211,6 +2686,7 @@ std::string LogicBlock::expandTemplate(const std::string& text)
         DepthGuard() { templateDepth++; }
         ~DepthGuard() { templateDepth--; }
     } guard;
+    HookFrameMask mask;
 
     std::string out;
     bool ok;
@@ -2411,6 +2887,23 @@ bool LogicBlock::Assignment::execute(std::string* fileName) const
 
 void LogicBlock::registerAllFunctions()
 {
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "base",
+            FlagData::Type::STRING,
+            {
+                FlagData::Type::STRING
+            },
+            [](const Arguments& args) -> Value
+            {
+                Flag& slot = Flags::getFlag(args[0].asString());
+                if (!slot.flag)
+                    return Value();
+                return rawValue(*slot.flag);
+            }
+        )
+    );
+
     LogicBlock::registerFunction(
         LogicBlock::Function(
             "pow",
@@ -2668,6 +3161,13 @@ struct LogicBlock::LogicBytecode::Builder {
             return;
         }
 
+        if (auto tilde = dynamic_cast<const TildeNode*>(n)) {
+            uint32_t column = static_cast<uint32_t>(tilde->column);
+            emit(LOAD_TILDE, 0, 0, { column, column });
+            push();
+            return;
+        }
+
         if (auto function = dynamic_cast<const FunctionNode*>(n)) {
             for (const OperationNodePtr& child : function->children)
                 generate(child);
@@ -2811,7 +3311,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
     const Instruction* begin = program.data();
     const Instruction* ip = begin;
 
-    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20, "dispatch table must match the opcode values");
+    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_TILDE == 0x21, "dispatch table must match the opcode values");
     static void* const dispatch[] = {
         &&op_INVALID,
         &&op_RETURN,
@@ -2824,6 +3324,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
         &&op_TO_BOOL,
         &&op_ADD_CONST, &&op_SUB_CONST, &&op_MUL_CONST, &&op_DIV_CONST,
         &&op_EQ_CONST, &&op_NE_CONST, &&op_LT_CONST, &&op_LE_CONST, &&op_GT_CONST, &&op_GE_CONST,
+        &&op_LOAD_TILDE,
     };
 #define VM_OP(name) op_##name:
 #define VM_NEXT() goto *dispatch[(++ip)->op]
@@ -2834,7 +3335,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
     VM_OP(LOAD_FLAG) {
         FlagData* flag = cachedFlag(flagTable[ip->arg]);
         Value& slot = v[top++];
-        if (flag && !flag->isComputed()) {
+        if (flag && !flag->isComputed() && !flag->isHooked()) {
             switch (flag->type) {
                 case FlagData::INT: slot = Value(static_cast<IntFlag*>(flag)->value); VM_NEXT();
                 case FlagData::FLOAT: slot = Value(static_cast<FloatFlag*>(flag)->value); VM_NEXT();
@@ -2846,6 +3347,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
         VM_NEXT();
     }
     VM_OP(LOAD_FLAG_SILENT) v[top++] = readFlag(ip - begin, true); VM_NEXT();
+    VM_OP(LOAD_TILDE) v[top++] = evaluateTilde(columns[ip - begin].first); VM_NEXT();
 
     VM_OP(ADD) top--; arithmeticInPlace<'+'>(v[top - 1], v[top]); VM_NEXT();
     VM_OP(SUB) top--; arithmeticInPlace<'-'>(v[top - 1], v[top]); VM_NEXT();
@@ -2915,6 +3417,88 @@ LogicBlock::Value LogicBytecode::evaluate() const
 
 #undef VM_OP
 #undef VM_NEXT
+}
+
+bool LogicBytecode::matchNativeHook(NativeHook& out) const
+{
+    enum Wildcard : u8 { ARITHMETIC = 0xF0, ARITHMETIC_CONST = 0xF1 };
+
+    auto arithmeticOp = [](Opcode op) -> Opcode {
+        return op >= ADD_CONST && op <= DIV_CONST ? Opcode(ADD + (op - ADD_CONST)) : op;
+    };
+    static constexpr auto tilde = []() { return NativeOperand { NativeOperand::TILDE, 0 }; };
+    static constexpr auto constant = [](const Instruction& i) { return NativeOperand { NativeOperand::CONSTANT, i.arg }; };
+    static constexpr auto flag = [](const Instruction& i) { return NativeOperand { NativeOperand::FLAG, i.arg }; };
+
+    struct Pattern {
+        std::vector<u8> ops;
+        void (*build)(const Instruction* code, NativeHook& out);
+    };
+
+    static const Pattern patterns[] = {
+        { { LOAD_TILDE, ARITHMETIC_CONST, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[1].op, tilde(), constant(c[1]) }; } },
+        { { LOAD_TILDE, LOAD_CONST, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, tilde(), constant(c[1]) }; } },
+        { { LOAD_CONST, LOAD_TILDE, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, constant(c[0]), tilde() }; } },
+        { { LOAD_TILDE, LOAD_FLAG, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, tilde(), flag(c[1]) }; } },
+        { { LOAD_FLAG, LOAD_TILDE, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, flag(c[0]), tilde() }; } },
+        { { LOAD_TILDE, LOAD_TILDE, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, tilde(), tilde() }; } },
+    };
+
+    auto matches = [](u8 wanted, Opcode actual) {
+        if (wanted == ARITHMETIC) return actual >= ADD && actual <= DIV;
+        if (wanted == ARITHMETIC_CONST) return actual >= ADD_CONST && actual <= DIV_CONST;
+        return actual == wanted;
+    };
+
+    for (const Pattern& pattern : patterns) {
+        if (pattern.ops.size() != program.size())
+            continue;
+        bool same = true;
+        for (size_t i = 0; i < program.size() && same; i++)
+            same = matches(pattern.ops[i], program[i].op);
+        if (!same)
+            continue;
+
+        NativeHook hook;
+        pattern.build(program.data(), hook);
+        hook.op = arithmeticOp(hook.op);
+        if (hook.op == DIV && hook.rhs.kind == NativeOperand::CONSTANT) {
+            const Value& divisor = constants[hook.rhs.index];
+            if (divisor.isNumeric() && divisor.asFloat() == 0.0f)
+                return false;
+        }
+        out = hook;
+        return true;
+    }
+    return false;
+}
+
+bool LogicBytecode::evaluateNativeHook(const NativeHook& hook, const Value& tilde, Value& out) const
+{
+    auto operand = [&](const NativeOperand& o, Value& value) -> bool {
+        switch (o.kind) {
+            case NativeOperand::TILDE: value = tilde; return true;
+            case NativeOperand::CONSTANT: value = constants[o.index]; return true;
+            default: {
+                FlagData* flag = cachedFlag(flagTable[o.index]);
+                if (!flag)
+                    return false;
+                value = Value::fromFlag(*flag);
+                return true;
+            }
+        }
+    };
+
+    Value rhs;
+    if (!operand(hook.lhs, out) || !operand(hook.rhs, rhs))
+        return false;
+    switch (hook.op) {
+        case ADD: arithmeticInPlace<'+'>(out, rhs); return true;
+        case SUB: arithmeticInPlace<'-'>(out, rhs); return true;
+        case MUL: arithmeticInPlace<'*'>(out, rhs); return true;
+        case DIV: arithmeticInPlace<'/'>(out, rhs); return true;
+        default: return false;
+    }
 }
 
 LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent) const
@@ -2997,4 +3581,83 @@ LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
     }
 
     return std::move(*result);
+}
+
+namespace {
+struct HookPriorityName { const char* name; int value; };
+constexpr HookPriorityName hookPriorityNames[] = {
+    { "base", HookPriority::Base }, { "very_high", HookPriority::VeryHigh },
+    { "additive", HookPriority::Additive }, { "high", HookPriority::High },
+    { "multiplicative", HookPriority::Multiplicative }, { "low", HookPriority::Low },
+    { "override", HookPriority::Override }, { "very_low", HookPriority::VeryLow },
+};
+constexpr int canonicalHookPriorities[] = { 0, 2, 4, 6 };
+
+bool equalsIgnoreCase(std::string_view a, const char* b)
+{
+    size_t i = 0;
+    for (; i < a.size() && b[i]; i++)
+        if (std::tolower((unsigned char)a[i]) != b[i])
+            return false;
+    return i == a.size() && !b[i];
+}
+
+bool parseSignedDigits(std::string_view text, long long& out)
+{
+    size_t i = 0;
+    bool negative = false;
+    if (i < text.size() && (text[i] == '+' || text[i] == '-'))
+        negative = text[i++] == '-';
+    if (i == text.size())
+        return false;
+    long long value = 0;
+    for (; i < text.size(); i++) {
+        if (text[i] < '0' || text[i] > '9')
+            return false;
+        value = value * 10 + (text[i] - '0');
+        if (value > 4294967296LL)
+            return false;
+    }
+    out = negative ? -value : value;
+    return true;
+}
+}
+
+bool HookPriority::parse(std::string_view text, int& out)
+{
+    long long value = 0;
+    size_t split = text.find_first_of("+-", 1);
+    std::string_view base = text.substr(0, split);
+    if (!base.empty() && (std::isalpha((unsigned char)base[0]) || base[0] == '_')) {
+        const HookPriorityName* found = nullptr;
+        for (const auto& entry : hookPriorityNames)
+            if (equalsIgnoreCase(base, entry.name))
+                found = &entry;
+        if (!found)
+            return false;
+        long long offset = 0;
+        if (split != std::string_view::npos && !parseSignedDigits(text.substr(split), offset))
+            return false;
+        value = found->value + offset;
+    } else if (!parseSignedDigits(text, value)) {
+        return false;
+    }
+    if (value < INT32_MIN || value > INT32_MAX)
+        return false;
+    out = (int)value;
+    return true;
+}
+
+std::string HookPriority::name(int priority)
+{
+    const HookPriorityName* best = &hookPriorityNames[canonicalHookPriorities[0]];
+    for (int index : canonicalHookPriorities) {
+        const HookPriorityName& entry = hookPriorityNames[index];
+        if (std::llabs((long long)priority - entry.value) < std::llabs((long long)priority - best->value))
+            best = &entry;
+    }
+    long long offset = (long long)priority - best->value;
+    if (offset == 0)
+        return best->name;
+    return std::string(best->name) + (offset > 0 ? "+" : "") + std::to_string(offset);
 }

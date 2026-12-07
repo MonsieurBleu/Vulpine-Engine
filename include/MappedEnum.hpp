@@ -25,12 +25,20 @@
     static inline const std::unordered_map<std::string, name> name##Map = {MAPGEN_FOR_EACH(MAP_ARG, __VA_ARGS__)};  \
     static inline const std::string name##ReverseMap[] = {MAPGEN_FOR_EACH(REVERSE_MAP_ARG, __VA_ARGS__)};
 
+#define GENERATE_ENUM_FAST_REVERSE_CLASS(name, ...)                                                                       \
+    enum class name  : unsigned char                                                                                             \
+    {                                                                                                               \
+        __VA_ARGS__                                                                                                 \
+    };                                                                                                              \
+    static inline const std::unordered_map<std::string, name> name##Map = {MAPGEN_FOR_EACH_ONE_ARG(MAP_ARG_CLASS, name, __VA_ARGS__)};  \
+    static inline const std::string name##ReverseMap[] = {MAPGEN_FOR_EACH(REVERSE_MAP_ARG, __VA_ARGS__)};
+
 #define GENERATE_ENUM_TYPE(name, type, ...)                                                                         \
     enum class name : type                                                                                          \
     {                                                                                                               \
         __VA_ARGS__                                                                                                 \
     };                                                                                                              \
-    static inline const std::unordered_map<std::string, name> name##Map = {MAPGEN_FOR_EACH(MAP_ARG, __VA_ARGS__)};  \
+    static inline const std::unordered_map<std::string, name> name##Map = {MAPGEN_FOR_EACH(MAP_ARG_CLASS, name, __VA_ARGS__)};  \
     static inline const std::string name##ReverseMap[] = {MAPGEN_FOR_EACH(REVERSE_MAP_ARG, __VA_ARGS__)};
 
 #define PARENS ()
@@ -56,10 +64,10 @@
 #define MAPGEN_FOR_EACH_ONE_ARG_HELPER(macro, arg1, a1, ...) macro(arg1, a1) __VA_OPT__(MAPGEN_FOR_EACH_ONE_ARG_AGAIN PARENS(macro, arg1, __VA_ARGS__))
 #define MAPGEN_FOR_EACH_ONE_ARG_AGAIN() MAPGEN_FOR_EACH_ONE_ARG_HELPER
 
-#define MAPGEN_EXPAND_TWO_ARG(...) MAPGEN_EXPAND_ONE_ARG4(MAPGEN_EXPAND_ONE_ARG4(MAPGEN_EXPAND_ONE_ARG4(MAPGEN_EXPAND_ONE_ARG4(MAPGEN_EXPAND_ONE_ARG4(__VA_ARGS__)))))
-#define MAPGEN_EXPAND_TWO_ARG4(...) MAPGEN_EXPAND_ONE_ARG3(MAPGEN_EXPAND_ONE_ARG3(MAPGEN_EXPAND_ONE_ARG3(MAPGEN_EXPAND_ONE_ARG3(MAPGEN_EXPAND_ONE_ARG3(__VA_ARGS__)))))
-#define MAPGEN_EXPAND_TWO_ARG3(...) MAPGEN_EXPAND_ONE_ARG2(MAPGEN_EXPAND_ONE_ARG2(MAPGEN_EXPAND_ONE_ARG2(MAPGEN_EXPAND_ONE_ARG2(MAPGEN_EXPAND_ONE_ARG2(__VA_ARGS__)))))
-#define MAPGEN_EXPAND_TWO_ARG2(...) MAPGEN_EXPAND_ONE_ARG1(MAPGEN_EXPAND_ONE_ARG1(MAPGEN_EXPAND_ONE_ARG1(MAPGEN_EXPAND_ONE_ARG1(MAPGEN_EXPAND_ONE_ARG1(__VA_ARGS__)))))
+#define MAPGEN_EXPAND_TWO_ARG(...) MAPGEN_EXPAND_TWO_ARG4(MAPGEN_EXPAND_TWO_ARG4(MAPGEN_EXPAND_TWO_ARG4(MAPGEN_EXPAND_TWO_ARG4(MAPGEN_EXPAND_TWO_ARG4(__VA_ARGS__)))))
+#define MAPGEN_EXPAND_TWO_ARG4(...) MAPGEN_EXPAND_TWO_ARG3(MAPGEN_EXPAND_TWO_ARG3(MAPGEN_EXPAND_TWO_ARG3(MAPGEN_EXPAND_TWO_ARG3(MAPGEN_EXPAND_TWO_ARG3(__VA_ARGS__)))))
+#define MAPGEN_EXPAND_TWO_ARG3(...) MAPGEN_EXPAND_TWO_ARG2(MAPGEN_EXPAND_TWO_ARG2(MAPGEN_EXPAND_TWO_ARG2(MAPGEN_EXPAND_TWO_ARG2(MAPGEN_EXPAND_TWO_ARG2(__VA_ARGS__)))))
+#define MAPGEN_EXPAND_TWO_ARG2(...) MAPGEN_EXPAND_TWO_ARG1(MAPGEN_EXPAND_TWO_ARG1(MAPGEN_EXPAND_TWO_ARG1(MAPGEN_EXPAND_TWO_ARG1(MAPGEN_EXPAND_TWO_ARG1(__VA_ARGS__)))))
 #define MAPGEN_EXPAND_TWO_ARG1(...) __VA_ARGS__
 
 #define MAPGEN_FOR_EACH_TWO_ARG(macro, arg1, arg2, ...) __VA_OPT__(MAPGEN_EXPAND_TWO_ARG(MAPGEN_FOR_EACH_TWO_ARG_HELPER(macro, arg1, arg2, __VA_ARGS__)))
@@ -69,6 +77,8 @@
 #define MAP_ARG(x) \
     {#x, x},
 
+#define MAP_ARG_CLASS(name, x) \
+    {#x, name::x},
 
 #define REVERSE_MAP_ARG(x) #x,
 
