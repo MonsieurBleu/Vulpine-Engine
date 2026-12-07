@@ -175,6 +175,10 @@ struct Movement
     SoftGoal<float> speed = {0.f, 0.f};
     TimedValue<bool> grounded = TimedValue<bool>(false);
 
+    // Normal of the ground under the foot of this entity
+    // Should be ignored if ungrounded
+    vec3 groundNormal = vec3(0, 1, 0);
+
     float walkSpeed   = 1.f;
     float jogSpeed    = 1.f;
     float sprintSpeed = 1.f;
@@ -210,7 +214,7 @@ struct Gauges
 
 struct ComplexMovements
 {
-    enum ClimbTypeEnum : uint8 { High, Low, Platform } climbType;
+    enum ClimbTypeEnum : uint8 { High, Low, Platform, HighJump, PlatformJump } climbType;
 
     float climbAnimSpeed = 1.f;
 
@@ -227,6 +231,7 @@ struct ComplexMovements
     
     /* Used for interpolation purpuses when doing an animation. Target final position will be closest edge/surface/wall/... */
     vec3 animationInitialPosition = vec3(0);
+    quat animationInitialRotation = quat();
     
     /* Used to make sure the player can't infinite loop wall jumps on the same wall */
     vec3 lastWallJumpDirection = vec3(0);
