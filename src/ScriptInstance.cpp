@@ -9,14 +9,15 @@ void ScriptInstance::compile()
 {
     firstCompileTry = false;
     try {   
-        *(sol::load_result*)(this) = threadState.load_file(file);
-        if(this->valid())
+        sol::load_result loaded = threadState.load_file(file);
+        if(loaded.valid())
         {
+            function = loaded;
             built = true;
         }
         else {
             compileTimer.tick();
-            FILE_ERROR_MESSAGE(file, "Failed to compile script \'" ,  "\': " ,  this->get<sol::error>().what())
+            FILE_ERROR_MESSAGE(file, "Failed to compile script \'" ,  "\': " ,  loaded.get<sol::error>().what())
             
             built = false;
         }

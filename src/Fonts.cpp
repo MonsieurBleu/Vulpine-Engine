@@ -371,6 +371,8 @@ void SingleStringBatch::batchText()
 
         switch (text[i])
         {
+            case escapeReplaceToken:
+                continue;
             case U'\n':
 
                 if(align == CENTERED)

@@ -81,6 +81,7 @@ void VulpineTextBuff::resetData()
     eof = false;
     stringMode = false;
     commentsMode = false;
+    singleLineCommentMode = false;
     clearHeadLoc = true;
     readhead = 0;
     logicParsed = false;
@@ -96,6 +97,13 @@ bool VulpineTextBuff::readBreakChar()
     } 
 
     clearHeadLoc = true;
+
+    if (data[readhead] == escapeToken)
+    {
+        data[readhead] = escapeReplaceToken;
+        readhead++;
+        return false;
+    }
     
     if(stringMode)
     {
@@ -114,7 +122,13 @@ bool VulpineTextBuff::readBreakChar()
 
     if(commentsMode)
     {
-        commentsMode = data[readhead] != '*';
+        commentsMode = data[readhead] != commentModeToken;
+        return true;
+    }
+
+    if (singleLineCommentMode)
+    {
+        singleLineCommentMode = data[readhead] != singleLineCommentModeTokenClose;
         return true;
     }
 
@@ -126,21 +140,21 @@ bool VulpineTextBuff::readBreakChar()
         case '\r' :
         case ' ' :
             return true;
-        break;
 
-        case '*' :
+        case commentModeToken :
             commentsMode = true;
             return true;
-        break;
+
+        case singleLineCommentModeTokenOpen:
+            singleLineCommentMode = true;
+            return true;
 
         case '"' :
             stringMode = true;
             return true;
-        break;
 
         default :
             return false;
-        break;
     }
 }
 
@@ -295,8 +309,9 @@ void VulpineTextOutput::write(const char *src, int wsize)
 
     memcpy(readhead, src, wsize);
 
+    // re-write the \ that was escaped before by replacing it with the escape token
     for(int i = 0; i < wsize; i++)
-        if(readhead[i] == '\a')
+        if(readhead[i] == escapeReplaceToken)
             readhead[i] = '\\';
 
     readhead += wsize;
