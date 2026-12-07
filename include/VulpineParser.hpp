@@ -29,6 +29,9 @@ class VulpineTextBuff
 
         bool logicParsed = false;
 
+        bool latestWasPeek = false;
+        uft8 *latestPeek = nullptr;
+
         std::string source;
 
     public :
@@ -62,6 +65,7 @@ class VulpineTextBuff
         void parseFlagsScripting();
 
         uft8* read();
+        uft8* peek();
 
         static constexpr char commentModeToken = '*';
         static constexpr char singleLineCommentModeTokenOpen = '#';

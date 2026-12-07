@@ -158,9 +158,23 @@ bool VulpineTextBuff::readBreakChar()
     }
 }
 
+uft8* VulpineTextBuff::peek()
+{
+    if(!latestWasPeek)
+        latestPeek = read();
+
+    latestWasPeek = true;
+    return latestPeek;
+}
+
 uft8* VulpineTextBuff::read()
 {
-    
+    if(latestWasPeek)
+    {
+        latestWasPeek = false;
+        return latestPeek;
+    } 
+
     while(readBreakChar()) readhead++;
 
     if(eof) return new uft8('\0');
