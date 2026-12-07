@@ -68,7 +68,11 @@ class SkeletonAnimationState : public std::vector<mat4>
         // Usefull to do things like head rotation
         std::unordered_map<std::string, std::vector<mat4>> modifsLayers; 
 
+        // Save of the state of the bones before modifications are applied
+        // Usefull to have for simplifying procedural animation logic
+        
     public:
+        std::vector<mat4> unmodifiedBones;
         std::string name;
 
         SkeletonAnimationState(SkeletonRef s);
@@ -95,6 +99,12 @@ class SkeletonAnimationState : public std::vector<mat4>
         mat4 getBoneTransform(const std::string & boneName);
         vec3 getBonePosition (const std::string & boneName);
 
+        mat4 getUnmodifiedBoneTransform(const std::string & boneName);
+        vec3 getUnmodifiedBonePosition (const std::string & boneName);
+
+
         void setBoneModif(const std::string & boneName, const std::string & layer, const mat4 & modif);
         mat4 getBoneModif(const std::string & boneName, const std::string & layer);
+
+
 };

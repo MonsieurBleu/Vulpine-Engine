@@ -104,12 +104,9 @@ void Skeleton::applyGraph(SkeletonAnimationState &state)
     {
         SkeletonBone &b = at(i);
         if (b.parent >= 0)
-        state[i] = state[b.parent] * state[i];
+            state[i] = state[b.parent] * state[i];
     }
     
-
-
-
     for (size_t i = 0; i < s; i++)
     {
         state[i] = state[i] * at(i).t;
@@ -117,6 +114,17 @@ void Skeleton::applyGraph(SkeletonAnimationState &state)
 
 
 
+    for (size_t i = 0; i < s; i++)
+    {
+        SkeletonBone &b = at(i);
+        if (b.parent >= 0)
+            state.unmodifiedBones[i] = state.unmodifiedBones[b.parent] * state.unmodifiedBones[i];
+    }
+    
+    for (size_t i = 0; i < s; i++)
+    {
+        state.unmodifiedBones[i] = state.unmodifiedBones[i] * at(i).t;
+    }
 
 
 }
@@ -180,6 +188,8 @@ void SkeletonAnimationState::applyKeyframes(std::vector<keyframeData> keyframes)
         (*this)[i] = t;
     }
 
+    unmodifiedBones = *this;
+
     for(auto &i : modifsLayers)
     {
         int cnt = 0;
@@ -216,6 +226,9 @@ SkeletonAnimationState::SkeletonAnimationState(SkeletonRef s) : std::vector<mat4
     std::fill(this->begin(), this->end(), mat4(1));
     generate();
     send();
+
+    unmodifiedBones.resize(size());
+    std::fill(unmodifiedBones.begin(), unmodifiedBones.end(), mat4(1));
 };
 
 SkeletonAnimationState::~SkeletonAnimationState()
@@ -261,6 +274,19 @@ vec3 SkeletonAnimationState::getBonePosition(const std::string & boneName)
     BONES_NOT_FOUND_EARLY_RETURN(vec3(0))
     return at(elem->second) * inverse(skeleton->at(elem->second).t) * vec4(0, 0, 0, 1);
 }
+
+mat4 SkeletonAnimationState::getUnmodifiedBoneTransform(const std::string & boneName)
+{
+    BONES_NOT_FOUND_EARLY_RETURN(mat4(1))
+    return unmodifiedBones[elem->second] * inverse(skeleton->at(elem->second).t);
+}
+
+vec3 SkeletonAnimationState::getUnmodifiedBonePosition(const std::string & boneName)
+{
+    BONES_NOT_FOUND_EARLY_RETURN(vec3(0))
+    return unmodifiedBones[elem->second] * inverse(skeleton->at(elem->second).t) * vec4(0, 0, 0, 1);
+}
+
 
 void SkeletonAnimationState::setBoneModif(const std::string & boneName, const std::string & layer, const mat4 & modif)
 {

@@ -704,6 +704,8 @@ void VulpineLuaBindings::VulpineTypes(sol::state &lua)
         VBIND_ADD_METHODS(
             getBoneTransform,
             getBonePosition,
+            getUnmodifiedBoneTransform,
+            getUnmodifiedBonePosition,
             getBoneModif,
             setBoneModif
         );
