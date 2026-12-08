@@ -88,6 +88,30 @@ FlagDataPtr FlagData::MakeFlag(bool value) {
     return std::make_shared<BoolFlag>(value);
 }
 
+FlagDataPtr FlagData::MakeFlag(const vec2& value) {
+    return std::make_shared<Vec2Flag>(value);
+}
+
+FlagDataPtr FlagData::MakeFlag(const vec3& value) {
+    return std::make_shared<Vec3Flag>(value);
+}
+
+FlagDataPtr FlagData::MakeFlag(const vec4& value) {
+    return std::make_shared<Vec4Flag>(value);
+}
+
+FlagDataPtr FlagData::MakeFlag(const quat& value) {
+    return std::make_shared<QuatFlag>(value);
+}
+
+FlagDataPtr FlagData::MakeFlag(const EntityRef& value) {
+    return std::make_shared<EntityFlag>(value);
+}
+
+FlagDataPtr FlagData::MakeLogicFlag(Type type, const std::string& logicBlock) {
+    return std::make_shared<LogicFlag>(type, logicBlock);
+}
+
 FlagDataPtr FlagData::MakeTemplateFlag(const std::string& text) {
     return std::make_shared<StrTemplateFlag>(text);
 }
@@ -168,15 +192,7 @@ Flag& Flags::getFlag(const std::string& name) {
     // [name] = Flag();
     // return [name];
 
-    // return Loader<Flag>::get(name, true);
-
-    if (Flag* slot = Loader<Flag>::getIfExist(name))
-        return *slot;
-    if (Loader<Flag>::loadingInfos.count(name))
-        return Loader<Flag>::get(name);
-    Flag& slot = Loader<Flag>::loadedAssets[name];
-    attachHooks(name, slot);
-    return slot;
+    return Loader<Flag>::get(name, true);
 }
 
 Flag& Flags::getFlagLocal(const std::string& name) {
@@ -277,6 +293,60 @@ FlagData& FlagData::operator=(bool v)
     return *this;
 }
 
+namespace {
+
+bool checkAssignable(FlagData& flag, FlagData::Type type)
+{
+    FlagData::invalidateHookCache();
+    const char* name = FlagData::TypeReverseMap[type].c_str();
+    if (flag.type != type) {
+        WARNING_MESSAGE("Trying to assign ", name, " to a ", flag.typeToString(), " Flag");
+        return false;
+    }
+    if (flag.isComputed()) {
+        WARNING_MESSAGE("Trying to assign ", name, " to a computed Flag");
+        return false;
+    }
+    return true;
+}
+
+}
+
+FlagData& FlagData::operator=(const vec2& v)
+{
+    if (checkAssignable(*this, VEC2))
+        static_cast<Vec2Flag*>(this)->value = v;
+    return *this;
+}
+
+FlagData& FlagData::operator=(const vec3& v)
+{
+    if (checkAssignable(*this, VEC3))
+        static_cast<Vec3Flag*>(this)->value = v;
+    return *this;
+}
+
+FlagData& FlagData::operator=(const vec4& v)
+{
+    if (checkAssignable(*this, VEC4))
+        static_cast<Vec4Flag*>(this)->value = v;
+    return *this;
+}
+
+FlagData& FlagData::operator=(const quat& v)
+{
+    if (checkAssignable(*this, QUAT))
+        static_cast<QuatFlag*>(this)->value = v;
+    return *this;
+}
+
+FlagData& FlagData::operator=(EntityRef v)
+{
+    if (checkAssignable(*this, ENTITY))
+        static_cast<EntityFlag*>(this)->set(std::move(v));
+    return *this;
+}
+
 template <>
 FlagData& FlagData::operator=<int>(const ScriptNameWrapper& v)
 {
@@ -351,9 +421,32 @@ std::string FlagData::typeToString() {
         case FLOAT: return "float";
         case STRING: return "string";
         case BOOL: return "bool";
+        case VEC2: return "vec2";
+        case VEC3: return "vec3";
+        case VEC4: return "vec4";
+        case QUAT: return "quat";
+        case ENTITY: return "entity";
         case NONE: return "none";
         default: return "unknown";
     }
+}
+
+static std::string vectorFileText(FlagData& flag)
+{
+    float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    int count = 4;
+    switch (flag.type) {
+        case FlagData::VEC2: { vec2 v = static_cast<Vec2Flag&>(flag).value; c[0] = v.x; c[1] = v.y; count = 2; break; }
+        case FlagData::VEC3: { vec3 v = static_cast<Vec3Flag&>(flag).value; c[0] = v.x; c[1] = v.y; c[2] = v.z; count = 3; break; }
+        case FlagData::VEC4: { vec4 v = static_cast<Vec4Flag&>(flag).value; c[0] = v.x; c[1] = v.y; c[2] = v.z; c[3] = v.w; break; }
+        default: { quat q = static_cast<QuatFlag&>(flag).value; c[0] = q.w; c[1] = q.x; c[2] = q.y; c[3] = q.z; break; }
+    }
+    std::string text = formatVector(c, count);
+    std::string out;
+    for (char ch : text)
+        if (ch != '(' && ch != ')' && ch != ',')
+            out += ch;
+    return out;
 }
 
 // DATA_WRITE_FUNC_INIT(Flags)
@@ -382,6 +475,14 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
                 else if (pair.second->isLogicBlock)
                 {
                     s = pair.second->typeToString() + " \"" + pair.first + "\" \"$(" + static_cast<LogicFlag*>(pair.second.flag.get())->getLogicBlock() + ")\"";
+                }
+                else if (pair.second->type == FlagData::ENTITY) {
+                    if (data.writeAsSaveFileMode)
+                        continue;
+                    s = "entity \"" + pair.first + "\" \"null\"";
+                }
+                else if (FlagData::isVectorType(pair.second->type)) {
+                    s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + vectorFileText(*pair.second) + "\"";
                 }
                 else {
                     s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + pair.second->raw_string() + "\"";
@@ -450,8 +551,12 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 }
                 // buff->read();
                 const char* name = buff->read();
-                // buff->read();
-                const char* valueStr = buff->read();
+                const char* valueStr = buff->peek();
+                bool missing = valueStr[0] == ':' || valueStr[0] == ';';
+                if (missing)
+                    valueStr = "";
+                else
+                    buff->read();
                 bool isLogicBlock = false;
                 std::string logicBlockStr;
                 if (valueStr[0] == '$' && valueStr[1] == '(')
@@ -472,8 +577,8 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                             break;
                         }
 
-                        int intValue;
-                        if (!isInteger(std::string(valueStr), intValue))
+                        int intValue = 0;
+                        if (!missing && !isInteger(std::string(valueStr), intValue))
                         {
                             WARNING_MESSAGE("Invalid integer value for flag '" + std::string(name) + "': " + std::string(valueStr));
                             intValue = 0;
@@ -489,8 +594,8 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                             break;
                         }
 
-                        float floatValue;
-                        if (!isFloat(std::string(valueStr), floatValue))
+                        float floatValue = 0.0f;
+                        if (!missing && !isFloat(std::string(valueStr), floatValue))
                         {
                             WARNING_MESSAGE("Invalid float value for flag '" + std::string(name) + "': " + std::string(valueStr));
                             floatValue = 0.0f;
@@ -514,6 +619,45 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                             break;
                         }
                         data.setFlag<bool>(name, FastTextParser::read<bool>(valueStr));
+                        break;
+                    case FlagData::VEC2:
+                    case FlagData::VEC3:
+                    case FlagData::VEC4:
+                    case FlagData::QUAT:
+                    {
+                        if (isLogicBlock)
+                        {
+                            data.setFlag(name, FlagData::MakeLogicFlag(type, logicBlockStr));
+                            break;
+                        }
+                        float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                        int count = type == FlagData::VEC2 ? 2 : type == FlagData::VEC3 ? 3 : 4;
+                        if (type == FlagData::QUAT)
+                            c[0] = 1.0f;
+                        if (!missing && !parseVector(valueStr, c, count))
+                        {
+                            WARNING_MESSAGE("Invalid " + std::string(FlagData::TypeReverseMap[type]) + " value for flag '" + std::string(name) + "': " + std::string(valueStr));
+                            c[0] = c[1] = c[2] = c[3] = 0.0f;
+                            if (type == FlagData::QUAT)
+                                c[0] = 1.0f;
+                        }
+                        switch (type) {
+                            case FlagData::VEC2: data.setFlag(name, FlagData::MakeFlag(vec2(c[0], c[1]))); break;
+                            case FlagData::VEC3: data.setFlag(name, FlagData::MakeFlag(vec3(c[0], c[1], c[2]))); break;
+                            case FlagData::VEC4: data.setFlag(name, FlagData::MakeFlag(vec4(c[0], c[1], c[2], c[3]))); break;
+                            default: data.setFlag(name, FlagData::MakeFlag(quat(c[0], c[1], c[2], c[3]))); break;
+                        }
+                        break;
+                    }
+                    case FlagData::ENTITY:
+                        if (isLogicBlock)
+                        {
+                            data.setFlag(name, FlagData::MakeLogicFlag(type, logicBlockStr));
+                            break;
+                        }
+                        if (valueStr[0] != '\0' && strcmp(valueStr, "null") != 0)
+                            WARNING_MESSAGE("Entity flag '" + std::string(name) + "' can't have a value in a file, leave it out or write \"null\" (it starts as null)");
+                        data.setFlag(name, FlagData::MakeFlag(EntityRef()));
                         break;
                     default:
                         WARNING_MESSAGE("Unsupported flag type: " + std::string(typeStr));
@@ -763,8 +907,7 @@ FlagDataPtr FlagData::clone()
             case BOOL:
                 return FlagData::MakeFlagFromLogicBlock<bool>(static_cast<LogicFlag*>(this)->getLogicBlock());
             default:
-                WARNING_MESSAGE("Unsupported flag type for cloning");
-                return nullptr;
+                return FlagData::MakeLogicFlag(type, static_cast<LogicFlag*>(this)->getLogicBlock());
         }
     }
     else if (isTemplate)
@@ -782,6 +925,16 @@ FlagDataPtr FlagData::clone()
                 return FlagData::MakeFlag(raw_string());
             case BOOL:
                 return FlagData::MakeFlag(raw_bool());
+            case VEC2:
+                return FlagData::MakeFlag(static_cast<Vec2Flag*>(this)->value);
+            case VEC3:
+                return FlagData::MakeFlag(static_cast<Vec3Flag*>(this)->value);
+            case VEC4:
+                return FlagData::MakeFlag(static_cast<Vec4Flag*>(this)->value);
+            case QUAT:
+                return FlagData::MakeFlag(static_cast<QuatFlag*>(this)->value);
+            case ENTITY:
+                return FlagData::MakeFlag(static_cast<EntityFlag*>(this)->get());
             default:
                 WARNING_MESSAGE("Unsupported flag type for cloning");
                 return nullptr;
@@ -1024,7 +1177,8 @@ std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& arg
         if (expectedArgTypes[i] != args[i].type) {
 
             if ((expectedArgTypes[i] == FlagData::INT && args[i].type == FlagData::FLOAT) ||
-                (expectedArgTypes[i] == FlagData::FLOAT && args[i].type == FlagData::INT)) {
+                (expectedArgTypes[i] == FlagData::FLOAT && args[i].type == FlagData::INT) ||
+                expectedArgTypes[i] == FlagData::NONE) {
                 continue;
             }
 
@@ -1079,6 +1233,414 @@ const LogicBlock::Function* LogicBlock::findFunction(const std::string& name, si
 }
 
 using Value = LogicBlock::Value;
+using OwnedValue = LogicBlock::OwnedValue;
+
+namespace {
+
+constexpr size_t ARENA_INLINE = 16;
+constexpr size_t ARENA_CHUNK = 32;
+
+struct alignas(16) VecSlot { unsigned char bytes[16]; };
+struct alignas(EntityRef) EntitySlot { unsigned char bytes[sizeof(EntityRef)]; };
+struct VecChunk { VecSlot slots[ARENA_CHUNK]; VecChunk* next = nullptr; };
+struct EntityChunk { EntitySlot slots[ARENA_CHUNK]; EntityChunk* next = nullptr; };
+
+thread_local int evalDepth = 0;
+thread_local bool evalDirty = false;
+thread_local size_t arenaVecCount = 0;
+thread_local size_t arenaEntityCount = 0;
+thread_local VecSlot arenaVecs[ARENA_INLINE];
+thread_local EntitySlot arenaEntities[ARENA_INLINE];
+thread_local VecChunk* vecChunks = nullptr;
+thread_local VecChunk* vecCurrent = nullptr;
+thread_local EntityChunk* entityChunks = nullptr;
+thread_local EntityChunk* entityCurrent = nullptr;
+
+thread_local VecSlot resultVec;
+thread_local bool resultEntityHeld = false;
+
+EntityRef& resultEntity()
+{
+    thread_local EntityRef ref;
+    return ref;
+}
+
+struct ChunkReaper {
+    ~ChunkReaper()
+    {
+        while (vecChunks) {
+            VecChunk* next = vecChunks->next;
+            delete vecChunks;
+            vecChunks = next;
+        }
+        while (entityChunks) {
+            EntityChunk* next = entityChunks->next;
+            delete entityChunks;
+            entityChunks = next;
+        }
+    }
+};
+
+thread_local ChunkReaper chunkReaper;
+
+template <typename Chunk>
+Chunk* nextChunk(Chunk*& head, Chunk*& current)
+{
+    Chunk* next = current ? current->next : head;
+    if (!next) {
+        (void)&chunkReaper;
+        next = new Chunk;
+        if (current)
+            current->next = next;
+        else
+            head = next;
+    }
+    current = next;
+    return next;
+}
+
+void* arenaVecSlot()
+{
+    evalDirty = true;
+    size_t n = arenaVecCount++;
+    if (n < ARENA_INLINE) [[likely]]
+        return arenaVecs[n].bytes;
+    size_t i = (n - ARENA_INLINE) % ARENA_CHUNK;
+    if (i == 0)
+        nextChunk(vecChunks, vecCurrent);
+    return vecCurrent->slots[i].bytes;
+}
+
+void* arenaEntitySlot()
+{
+    evalDirty = true;
+    size_t n = arenaEntityCount++;
+    if (n < ARENA_INLINE) [[likely]]
+        return arenaEntities[n].bytes;
+    size_t i = (n - ARENA_INLINE) % ARENA_CHUNK;
+    if (i == 0)
+        nextChunk(entityChunks, entityCurrent);
+    return entityCurrent->slots[i].bytes;
+}
+
+struct alignas(64) EpochSlot {
+    std::atomic<uint64_t> epoch { 0 };
+    std::atomic<bool> used { true };
+};
+
+struct EpochState {
+    std::mutex mutex;
+    std::vector<EpochSlot*> slots;
+    std::vector<std::pair<uint64_t, EntityRef*>> retired;
+    std::atomic<size_t> retiredCount { 0 };
+};
+
+EpochState& epochState()
+{
+    static EpochState* state = new EpochState();
+    return *state;
+}
+
+std::atomic<uint64_t> globalEpoch { 1 };
+thread_local EpochSlot* epochSlot = nullptr;
+thread_local bool epochPinned = false;
+
+struct EpochSlotOwner {
+    ~EpochSlotOwner()
+    {
+        if (epochSlot) {
+            epochSlot->epoch.store(0, std::memory_order_release);
+            epochSlot->used.store(false, std::memory_order_release);
+        }
+    }
+};
+
+thread_local EpochSlotOwner epochSlotOwner;
+
+[[gnu::noinline]] void registerEpochSlot()
+{
+    (void)&epochSlotOwner;
+    EpochState& state = epochState();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    for (EpochSlot* slot : state.slots) {
+        bool free = false;
+        if (slot->used.compare_exchange_strong(free, true)) {
+            epochSlot = slot;
+            return;
+        }
+    }
+    epochSlot = new EpochSlot();
+    state.slots.push_back(epochSlot);
+}
+
+void reclaimEntities()
+{
+    EpochState& state = epochState();
+    std::vector<EntityRef*> dead;
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        uint64_t oldest = UINT64_MAX;
+        for (EpochSlot* slot : state.slots) {
+            uint64_t e = slot->epoch.load(std::memory_order_seq_cst);
+            if (e)
+                oldest = std::min(oldest, e);
+        }
+        auto keep = std::partition(state.retired.begin(), state.retired.end(),
+            [&](const std::pair<uint64_t, EntityRef*>& r) { return r.first >= oldest; });
+        for (auto it = keep; it != state.retired.end(); ++it)
+            dead.push_back(it->second);
+        state.retired.erase(keep, state.retired.end());
+        state.retiredCount.store(state.retired.size(), std::memory_order_relaxed);
+    }
+    for (EntityRef* node : dead)
+        delete node;
+}
+
+void retireEntity(EntityRef* node)
+{
+    if (!node)
+        return;
+    EpochState& state = epochState();
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        uint64_t epoch = globalEpoch.fetch_add(1, std::memory_order_seq_cst);
+        state.retired.emplace_back(epoch, node);
+        state.retiredCount.store(state.retired.size(), std::memory_order_relaxed);
+    }
+    reclaimEntities();
+}
+
+[[gnu::noinline]] void pinEpoch()
+{
+    if (!epochSlot)
+        registerEpochSlot();
+    epochSlot->epoch.exchange(globalEpoch.load(std::memory_order_acquire), std::memory_order_seq_cst);
+    epochPinned = true;
+    evalDirty = true;
+}
+
+void unpinEpoch()
+{
+    epochSlot->epoch.store(0, std::memory_order_release);
+    epochPinned = false;
+    if (epochState().retiredCount.load(std::memory_order_relaxed))
+        reclaimEntities();
+}
+
+[[gnu::noinline]] void clearArena()
+{
+    size_t count = arenaEntityCount;
+    arenaEntityCount = 0;
+    for (size_t n = 0; n < count && n < ARENA_INLINE; n++)
+        reinterpret_cast<EntityRef*>(arenaEntities[n].bytes)->~EntityRef();
+    EntityChunk* chunk = entityChunks;
+    for (size_t n = ARENA_INLINE; n < count; n += ARENA_CHUNK, chunk = chunk->next)
+        for (size_t i = 0; i < ARENA_CHUNK && n + i < count; i++)
+            reinterpret_cast<EntityRef*>(chunk->slots[i].bytes)->~EntityRef();
+    entityCurrent = nullptr;
+    arenaVecCount = 0;
+    vecCurrent = nullptr;
+}
+
+[[gnu::noinline]] void releaseResultEntity()
+{
+    resultEntityHeld = false;
+    resultEntity().reset();
+}
+
+[[gnu::noinline]] Value escapeResult(const Value& v)
+{
+    switch (v.type) {
+        case FlagData::VEC3: { vec3 c = *v.v3; return Value::borrow(new (resultVec.bytes) vec3(c)); }
+        case FlagData::VEC4: { vec4 c = *v.v4; return Value::borrow(new (resultVec.bytes) vec4(c)); }
+        case FlagData::QUAT: { quat c = *v.q; return Value::borrow(new (resultVec.bytes) quat(c)); }
+        case FlagData::ENTITY:
+            if (!v.e)
+                return v;
+            if (v.e != &resultEntity())
+                resultEntity() = *v.e;
+            resultEntityHeld = true;
+            return Value::borrow(&resultEntity());
+        default: return v;
+    }
+}
+
+inline Value leaveScope(Value v)
+{
+    if (FlagData::isArenaType(v.type) && evalDepth == 1) [[unlikely]]
+        return escapeResult(v);
+    return v;
+}
+
+const vec3 zeroVec3(0.0f);
+const vec4 zeroVec4(0.0f);
+const quat identityQuat(1.0f, 0.0f, 0.0f, 0.0f);
+
+void typeError(const std::string& message)
+{
+    vError.success = false;
+    vError.errorType = ErrorInfos::ErrorType::UNSUPPORTED_OPERATION;
+    vError.column_start = 0;
+    vError.column_end = 0;
+    vError.setMessage(message);
+    vError.printError();
+}
+
+const char* typeName(FlagData::Type type)
+{
+    switch (type) {
+        case FlagData::INT: return "int";
+        case FlagData::FLOAT: return "float";
+        case FlagData::STRING: return "string";
+        case FlagData::BOOL: return "bool";
+        case FlagData::VEC2: return "vec2";
+        case FlagData::VEC3: return "vec3";
+        case FlagData::VEC4: return "vec4";
+        case FlagData::QUAT: return "quat";
+        case FlagData::ENTITY: return "entity";
+        default: return "none";
+    }
+}
+
+int vectorLength(FlagData::Type type)
+{
+    return type == FlagData::VEC2 ? 2 : type == FlagData::VEC3 ? 3 : 4;
+}
+
+}
+
+namespace {
+
+[[gnu::cold, gnu::noinline]] void conditionError(FlagData::Type type)
+{
+    typeError(std::string("can't use a ") + typeName(type) + " as a condition");
+}
+
+[[gnu::always_inline]] inline bool truth(const Value& v)
+{
+    bool result = v.asBool();
+    if (!result && FlagData::isVectorType(v.type)) [[unlikely]]
+        conditionError(v.type);
+    return result;
+}
+
+}
+
+std::string formatVector(const float* components, int count)
+{
+    std::string out = "(";
+    char buffer[32];
+    for (int i = 0; i < count; i++) {
+        if (i)
+            out += ", ";
+        snprintf(buffer, sizeof(buffer), "%.6g", components[i]);
+        if (std::strtof(buffer, nullptr) != components[i])
+            snprintf(buffer, sizeof(buffer), "%.9g", components[i]);
+        out += buffer;
+    }
+    out += ")";
+    return out;
+}
+
+bool parseVector(std::string_view text, float* components, int count)
+{
+    size_t i = 0;
+    while (i < text.size() && (std::isalpha((unsigned char)text[i]) || (i > 0 && std::isdigit((unsigned char)text[i]))))
+        i++;
+    if (i > 0 && text.substr(0, i) != "vec2" && text.substr(0, i) != "vec3" && text.substr(0, i) != "vec4" && text.substr(0, i) != "quat")
+        return false;
+    std::string buffer(text.substr(i));
+    for (char& c : buffer)
+        if (c == '(' || c == ')' || c == ',')
+            c = ' ';
+    const char* p = buffer.c_str();
+    float values[4];
+    int found = 0;
+    while (true) {
+        while (std::isspace((unsigned char)*p))
+            p++;
+        if (!*p)
+            break;
+        if (found == 4)
+            return false;
+        char* end;
+        values[found] = std::strtof(p, &end);
+        if (end == p)
+            return false;
+        found++;
+        p = end;
+    }
+    if (found == count) {
+        std::copy(values, values + count, components);
+        return true;
+    }
+    if (found == 1 && count > 1) {
+        std::fill(components, components + count, values[0]);
+        return true;
+    }
+    return false;
+}
+
+Value::Value(const vec3& v) : type(FlagData::VEC3), raw(0) { v3 = new (arenaVecSlot()) vec3(v); }
+Value::Value(const vec4& v) : type(FlagData::VEC4), raw(0) { v4 = new (arenaVecSlot()) vec4(v); }
+Value::Value(const quat& v) : type(FlagData::QUAT), raw(0) { q = new (arenaVecSlot()) quat(v); }
+Value::Value(EntityRef v) : type(FlagData::ENTITY), raw(0)
+{
+    if (v)
+        e = new (arenaEntitySlot()) EntityRef(std::move(v));
+}
+
+vec4 LogicBlock::Value::toVector(FlagData::Type target) const
+{
+    switch (type) {
+        case FlagData::INT:
+        case FlagData::FLOAT:
+            return vec4(asFloat());
+        case FlagData::STRING: {
+            float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (parseVector(text(), c, vectorLength(target)))
+                return vec4(c[0], c[1], c[2], c[3]);
+            break;
+        }
+        case FlagData::VEC2:
+            if (target == FlagData::VEC2)
+                return vec4(v2, 0.0f, 0.0f);
+            break;
+        case FlagData::VEC3:
+            if (target == FlagData::VEC3)
+                return vec4(*v3, 0.0f);
+            break;
+        case FlagData::VEC4:
+            if (target == FlagData::VEC4)
+                return *v4;
+            break;
+        default:
+            break;
+    }
+    typeError(std::string("can't convert ") + typeName(type) + " to " + typeName(target));
+    return vec4(0.0f);
+}
+
+quat LogicBlock::Value::asQuat() const
+{
+    if (type == FlagData::QUAT)
+        return *q;
+    if (type == FlagData::STRING) {
+        float c[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+        if (parseVector(text(), c, 4))
+            return quat(c[0], c[1], c[2], c[3]);
+    }
+    typeError(std::string("can't convert ") + typeName(type) + " to quat");
+    return identityQuat;
+}
+
+EntityRef LogicBlock::Value::asEntity() const
+{
+    if (type == FlagData::ENTITY)
+        return e ? *e : EntityRef();
+    typeError(std::string("can't convert ") + typeName(type) + " to entity");
+    return EntityRef();
+}
 
 void LogicBlock::Value::releaseString()
 {
@@ -1088,8 +1650,11 @@ void LogicBlock::Value::releaseString()
 
 int LogicBlock::Value::stringToInt() const
 {
-    if (type != FlagData::STRING)
+    if (type != FlagData::STRING) {
+        if (type != FlagData::NONE)
+            typeError(std::string("can't convert ") + typeName(type) + " to a number");
         return 0;
+    }
     try {
         return std::stoi(text());
     } catch (...) {
@@ -1100,8 +1665,11 @@ int LogicBlock::Value::stringToInt() const
 
 float LogicBlock::Value::stringToFloat() const
 {
-    if (type != FlagData::STRING)
+    if (type != FlagData::STRING) {
+        if (type != FlagData::NONE)
+            typeError(std::string("can't convert ") + typeName(type) + " to a number");
         return 0.0f;
+    }
     try {
         return std::stof(text());
     } catch (...) {
@@ -1117,6 +1685,14 @@ std::string LogicBlock::Value::asString() const
         case FlagData::FLOAT: return std::to_string(f);
         case FlagData::BOOL: return b ? "true" : "false";
         case FlagData::STRING: return text();
+        case FlagData::VEC2: return formatVector(&v2[0], 2);
+        case FlagData::VEC3: return formatVector(&(*v3)[0], 3);
+        case FlagData::VEC4: return formatVector(&(*v4)[0], 4);
+        case FlagData::QUAT: {
+            float c[4] = { q->w, q->x, q->y, q->z };
+            return formatVector(c, 4);
+        }
+        case FlagData::ENTITY: return e ? "entity" : "null";
         default: return std::string();
     }
 }
@@ -1128,8 +1704,13 @@ LogicBlock::Value LogicBlock::Value::convertTo(FlagData::Type target) const
     switch (target) {
         case FlagData::INT: return Value(asInt());
         case FlagData::FLOAT: return Value(asFloat());
-        case FlagData::BOOL: return Value(asBool());
+        case FlagData::BOOL: return Value(truth(*this));
         case FlagData::STRING: return Value(asString());
+        case FlagData::VEC2: return Value(asVec2());
+        case FlagData::VEC3: return Value(asVec3());
+        case FlagData::VEC4: return Value(asVec4());
+        case FlagData::QUAT: return Value(asQuat());
+        case FlagData::ENTITY: return Value(asEntity());
         default: return *this;
     }
 }
@@ -1141,8 +1722,50 @@ FlagDataPtr LogicBlock::Value::toFlag() const
         case FlagData::FLOAT: return FlagData::MakeFlag(f);
         case FlagData::BOOL: return FlagData::MakeFlag(b);
         case FlagData::STRING: return FlagData::MakeFlag(text());
+        case FlagData::VEC2: return FlagData::MakeFlag(v2);
+        case FlagData::VEC3: return FlagData::MakeFlag(*v3);
+        case FlagData::VEC4: return FlagData::MakeFlag(*v4);
+        case FlagData::QUAT: return FlagData::MakeFlag(*q);
+        case FlagData::ENTITY: return FlagData::MakeFlag(e ? *e : EntityRef());
         default: return FlagData::MakeFlag("");
     }
+}
+
+OwnedValue::OwnedValue(const Value& value) : type(value.type), v4(0.0f)
+{
+    switch (type) {
+        case FlagData::INT: i = value.i; break;
+        case FlagData::FLOAT: f = value.f; break;
+        case FlagData::BOOL: b = value.b; break;
+        case FlagData::STRING: text = value.text(); break;
+        case FlagData::VEC2: v2 = value.v2; break;
+        case FlagData::VEC3: v3 = *value.v3; break;
+        case FlagData::VEC4: v4 = *value.v4; break;
+        case FlagData::QUAT: q = *value.q; break;
+        case FlagData::ENTITY: if (value.e) entity = *value.e; break;
+        default: break;
+    }
+}
+
+Value OwnedValue::view() const
+{
+    switch (type) {
+        case FlagData::INT: return Value(i);
+        case FlagData::FLOAT: return Value(f);
+        case FlagData::BOOL: return Value(b);
+        case FlagData::STRING: return Value(text);
+        case FlagData::VEC2: return Value(v2);
+        case FlagData::VEC3: return Value::borrow(&v3);
+        case FlagData::VEC4: return Value::borrow(&v4);
+        case FlagData::QUAT: return Value::borrow(&q);
+        case FlagData::ENTITY: return Value::borrow(&entity);
+        default: return Value();
+    }
+}
+
+FlagDataPtr OwnedValue::toFlag() const
+{
+    return view().toFlag();
 }
 
 struct FlagHook {
@@ -1214,7 +1837,6 @@ struct HookCacheEntries {
     Value values[HOOK_CACHE_SIZE];
 };
 
-thread_local int hookCacheDepth = 0;
 thread_local size_t hookCacheCount = 0;
 thread_local HookCacheEntries hookCache;
 
@@ -1226,20 +1848,84 @@ void clearHookCache()
     hookCacheCount = 0;
 }
 
-struct HookCacheScope {
-    HookCacheScope() { hookCacheDepth++; }
-    ~HookCacheScope()
+[[gnu::noinline]] void finishEvaluation()
+{
+    evalDirty = false;
+    if (hookCacheCount)
+        clearHookCache();
+    if (arenaVecCount | arenaEntityCount)
+        clearArena();
+    if (epochPinned)
+        unpinEpoch();
+}
+
+struct EvaluationScope {
+    [[gnu::always_inline]] EvaluationScope()
     {
-        if (--hookCacheDepth == 0 && hookCacheCount)
-            clearHookCache();
+        if (evalDepth++ == 0 && resultEntityHeld) [[unlikely]]
+            releaseResultEntity();
     }
+    [[gnu::always_inline]] ~EvaluationScope()
+    {
+        if (--evalDepth == 0 && evalDirty) [[unlikely]]
+            finishEvaluation();
+    }
+    EvaluationScope(const EvaluationScope&) = delete;
+    EvaluationScope& operator=(const EvaluationScope&) = delete;
 };
+
+}
+
+EntityFlag::EntityFlag(EntityRef v)
+    : FlagData(ENTITY)
+{
+    if (v)
+        node.store(new EntityRef(std::move(v)), std::memory_order_release);
+}
+
+EntityFlag::~EntityFlag()
+{
+    retireEntity(node.exchange(nullptr));
+}
+
+const EntityRef* EntityFlag::borrow()
+{
+    if (!epochPinned)
+        pinEpoch();
+    return node.load(std::memory_order_seq_cst);
+}
+
+EntityRef EntityFlag::get()
+{
+    EvaluationScope scope;
+    const EntityRef* ref = borrow();
+    return ref ? *ref : EntityRef();
+}
+
+void EntityFlag::set(EntityRef v)
+{
+    retireEntity(node.exchange(v ? new EntityRef(std::move(v)) : nullptr, std::memory_order_seq_cst));
+}
+
+namespace {
 
 struct HookFrameMask {
     HookFrame* saved = currentHookFrame;
     HookFrameMask() { currentHookFrame = nullptr; }
     ~HookFrameMask() { currentHookFrame = saved; }
 };
+
+Value storedValue(FlagData& flag)
+{
+    switch (flag.type) {
+        case FlagData::VEC2: return Value(static_cast<Vec2Flag&>(flag).value);
+        case FlagData::VEC3: return Value(static_cast<Vec3Flag&>(flag).value);
+        case FlagData::VEC4: return Value(static_cast<Vec4Flag&>(flag).value);
+        case FlagData::QUAT: return Value(static_cast<QuatFlag&>(flag).value);
+        case FlagData::ENTITY: return Value::borrow(static_cast<EntityFlag&>(flag).borrow());
+        default: return Value();
+    }
+}
 
 Value rawValue(FlagData& flag)
 {
@@ -1250,7 +1936,7 @@ Value rawValue(FlagData& flag)
         case FlagData::FLOAT: return Value(flag.raw_float());
         case FlagData::BOOL: return Value(flag.raw_bool());
         case FlagData::STRING: return Value(flag.raw_string());
-        default: return Value();
+        default: return storedValue(flag);
     }
 }
 
@@ -1290,7 +1976,22 @@ Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_
     return hook->expression->evaluateValue().convertTo(flag.type);
 }
 
+[[gnu::always_inline]] inline Value hookedChain(FlagData& flag);
+
+[[gnu::noinline]] Value hookedArenaValue(FlagData& flag)
+{
+    EvaluationScope scope;
+    return leaveScope(hookedChain(flag));
+}
+
 Value hookedValue(FlagData& flag)
+{
+    if (FlagData::isArenaType(flag.type)) [[unlikely]]
+        return hookedArenaValue(flag);
+    return hookedChain(flag);
+}
+
+[[gnu::always_inline]] inline Value hookedChain(FlagData& flag)
 {
     size_t active = flagsInHooksCount;
     for (size_t i = 0; i < active; i++)
@@ -1299,7 +2000,7 @@ Value hookedValue(FlagData& flag)
     if (active == MAX_ACTIVE_HOOKED_FLAGS)
         return rawValue(flag);
 
-    bool cacheable = hookCacheDepth > 0 && active == 0;
+    bool cacheable = evalDepth > 0 && active == 0;
     if (cacheable) {
         HookCacheEntries& cache = hookCache;
         for (size_t i = 0; i < hookCacheCount; i++)
@@ -1337,6 +2038,7 @@ Value hookedValue(FlagData& flag)
         cache.flags[hookCacheCount] = &flag;
         cache.values[hookCacheCount] = result;
         hookCacheCount++;
+        evalDirty = true;
     }
     return result;
 }
@@ -1585,7 +2287,7 @@ LogicBlock::Value LogicBlock::Value::fromFlag(FlagData& flag)
             case FlagData::FLOAT: return Value(static_cast<FloatFlag&>(flag).value);
             case FlagData::BOOL: return Value(static_cast<BoolFlag&>(flag).value);
             case FlagData::STRING: return Value(static_cast<StrFlag&>(flag).value);
-            default: break;
+            default: return storedValue(flag);
         }
     }
     switch (flag.type) {
@@ -1603,8 +2305,64 @@ LogicBlock::Value LogicBlock::Value::defaultFor(FlagData::Type type)
         case FlagData::FLOAT: return Value(0.0f);
         case FlagData::STRING: return Value(std::string());
         case FlagData::BOOL: return Value(false);
+        case FlagData::VEC2: return Value(vec2(0.0f));
+        case FlagData::VEC3: return Value::borrow(&zeroVec3);
+        case FlagData::VEC4: return Value::borrow(&zeroVec4);
+        case FlagData::QUAT: return Value::borrow(&identityQuat);
+        case FlagData::ENTITY: return Value::nullEntity();
         default: return Value(0);
     }
+}
+
+namespace {
+
+template <typename T>
+T readFlagAs(FlagData& flag)
+{
+    EvaluationScope scope;
+    Value value = flag.isHooked() ? hookedChain(flag) : Value::fromFlag(flag);
+    if constexpr (std::is_same_v<T, vec2>) return value.asVec2();
+    else if constexpr (std::is_same_v<T, vec3>) return value.asVec3();
+    else if constexpr (std::is_same_v<T, vec4>) return value.asVec4();
+    else if constexpr (std::is_same_v<T, quat>) return value.asQuat();
+    else return value.asEntity();
+}
+
+}
+
+vec2 FlagData::as_vec2()
+{
+    if (type == VEC2 && !isComputed() && !isHooked())
+        return static_cast<Vec2Flag*>(this)->value;
+    return readFlagAs<vec2>(*this);
+}
+
+vec3 FlagData::as_vec3()
+{
+    if (type == VEC3 && !isComputed() && !isHooked())
+        return static_cast<Vec3Flag*>(this)->value;
+    return readFlagAs<vec3>(*this);
+}
+
+vec4 FlagData::as_vec4()
+{
+    if (type == VEC4 && !isComputed() && !isHooked())
+        return static_cast<Vec4Flag*>(this)->value;
+    return readFlagAs<vec4>(*this);
+}
+
+quat FlagData::as_quat()
+{
+    if (type == QUAT && !isComputed() && !isHooked())
+        return static_cast<QuatFlag*>(this)->value;
+    return readFlagAs<quat>(*this);
+}
+
+EntityRef FlagData::as_entity()
+{
+    if (type == ENTITY && !isComputed() && !isHooked())
+        return static_cast<EntityFlag*>(this)->get();
+    return readFlagAs<EntityRef>(*this);
 }
 
 void LogicBlock::invalidateFlagReferences()
@@ -1615,8 +2373,28 @@ void LogicBlock::invalidateFlagReferences()
 
 namespace {
 
+bool isExtended(FlagData::Type t)
+{
+    return t >= FlagData::VEC2 && t <= FlagData::ENTITY;
+}
+
+bool extendedEquals(const Value& a, const Value& b)
+{
+    if (a.type != b.type)
+        return false;
+    switch (a.type) {
+        case FlagData::VEC2: return a.v2 == b.v2;
+        case FlagData::VEC3: return *a.v3 == *b.v3;
+        case FlagData::VEC4: return *a.v4 == *b.v4;
+        case FlagData::QUAT: return *a.q == *b.q;
+        default: return a.entity() == b.entity();
+    }
+}
+
 bool equalsSlow(const Value& a, const Value& b)
 {
+    if (isExtended(a.type) || isExtended(b.type))
+        return extendedEquals(a, b);
     switch (a.type) {
         case FlagData::INT: return a.asInt() == b.asInt();
         case FlagData::FLOAT: return a.asFloat() == b.asFloat();
@@ -1639,6 +2417,10 @@ inline bool valueEquals(const Value& a, const Value& b)
 
 bool compareSlow(const Value& a, const Value& b, bool less)
 {
+    if (isExtended(a.type) || isExtended(b.type)) {
+        typeError(std::string("can't compare ") + typeName(a.type) + (less ? " < " : " > ") + typeName(b.type));
+        return false;
+    }
     switch (a.type) {
         case FlagData::INT: return less ? a.asInt() < b.asInt() : a.asInt() > b.asInt();
         case FlagData::FLOAT: return less ? a.asFloat() < b.asFloat() : a.asFloat() > b.asFloat();
@@ -1666,10 +2448,93 @@ inline bool valueGreater(const Value& a, const Value& b)
     return compareSlow(a, b, false);
 }
 
+template <typename V>
+Value vectorOp(const V& x, const V& y, char op)
+{
+    switch (op) {
+        case '+': return Value(x + y);
+        case '-': return Value(x - y);
+        case '*': return Value(x * y);
+        default:
+            for (int i = 0; i < V::length(); i++)
+                if (y[i] == 0.0f) {
+                    WARNING_MESSAGE("Division by zero in vector division, returning a zero vector");
+                    return Value(V(0.0f));
+                }
+            return Value(x / y);
+    }
+}
+
+Value quatOp(const quat& x, const quat& y, char op)
+{
+    switch (op) {
+        case '+': return Value(x + y);
+        case '-': return Value(x - y);
+        case '*': return Value(x * y);
+        default: return Value();
+    }
+}
+
+Value quatScalarOp(const quat& x, float s, char op)
+{
+    if (op == '*')
+        return Value(x * s);
+    if (op == '/') {
+        if (s == 0.0f) {
+            WARNING_MESSAGE("Division by zero in quat division, returning the identity quat");
+            return Value(identityQuat);
+        }
+        return Value(x / s);
+    }
+    return Value();
+}
+
+Value vectorArithmetic(const Value& a, const Value& b, char op)
+{
+    Value result;
+    if (a.type == b.type) {
+        switch (a.type) {
+            case FlagData::VEC2: return vectorOp(a.v2, b.v2, op);
+            case FlagData::VEC3: return vectorOp(*a.v3, *b.v3, op);
+            case FlagData::VEC4: return vectorOp(*a.v4, *b.v4, op);
+            case FlagData::QUAT: result = quatOp(*a.q, *b.q, op); break;
+            default: break;
+        }
+    } else if (b.isNumeric()) {
+        float s = b.asFloat();
+        switch (a.type) {
+            case FlagData::VEC2: return vectorOp(a.v2, vec2(s), op);
+            case FlagData::VEC3: return vectorOp(*a.v3, vec3(s), op);
+            case FlagData::VEC4: return vectorOp(*a.v4, vec4(s), op);
+            case FlagData::QUAT: result = quatScalarOp(*a.q, s, op); break;
+            default: break;
+        }
+    } else if (a.isNumeric()) {
+        float s = a.asFloat();
+        switch (b.type) {
+            case FlagData::VEC2: return vectorOp(vec2(s), b.v2, op);
+            case FlagData::VEC3: return vectorOp(vec3(s), *b.v3, op);
+            case FlagData::VEC4: return vectorOp(vec4(s), *b.v4, op);
+            case FlagData::QUAT: if (op == '*') result = quatScalarOp(*b.q, s, op); break;
+            default: break;
+        }
+    } else if (a.type == FlagData::QUAT && op == '*') {
+        if (b.type == FlagData::VEC3) return Value(*a.q * *b.v3);
+        if (b.type == FlagData::VEC4) return Value(*a.q * *b.v4);
+    }
+    if (result.type != FlagData::NONE)
+        return result;
+    typeError(std::string("can't compute ") + typeName(a.type) + " " + op + " " + typeName(b.type));
+    return Value(0);
+}
+
 Value arithmeticSlow(const Value& a, const Value& b, char op)
 {
     if (op == '+' && (a.type == FlagData::STRING || b.type == FlagData::STRING))
         return Value(a.asString() + b.asString());
+
+    if (isExtended(a.type) || isExtended(b.type))
+        return vectorArithmetic(a, b, op);
 
     WARNING_MESSAGE(std::string("Unsupported flag type for '") + op + "' operation, returning 0");
     return Value(0);
@@ -1858,7 +2723,7 @@ LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
 
 LogicBlock::Value LogicBlock::NotOperatorNode::evaluate() const
 {
-    return Value(!children[0]->evaluate().asBool());
+    return Value(!truth(children[0]->evaluate()));
 }
 
 LogicBlock::Value LogicBlock::AdditionOperatorNode::evaluate() const
@@ -1895,21 +2760,21 @@ LogicBlock::Value LogicBlock::EqualityOperatorNode::evaluate() const
 
 LogicBlock::Value LogicBlock::LogicalAndOperatorNode::evaluate() const
 {
-    if (!children[0]->evaluate().asBool())
+    if (!truth(children[0]->evaluate()))
         return Value(false);
-    return Value(children[1]->evaluate().asBool());
+    return Value(truth(children[1]->evaluate()));
 }
 
 LogicBlock::Value LogicBlock::LogicalOrOperatorNode::evaluate() const
 {
-    if (children[0]->evaluate().asBool())
+    if (truth(children[0]->evaluate()))
         return Value(true);
-    return Value(children[1]->evaluate().asBool());
+    return Value(truth(children[1]->evaluate()));
 }
 
 LogicBlock::Value LogicBlock::ConditionalNode::evaluate() const
 {
-    if (children[0]->evaluate().asBool())
+    if (truth(children[0]->evaluate()))
         return children[1]->evaluate();
     if (children.size() > 2)
         return children[2]->evaluate();
@@ -2455,7 +3320,11 @@ LogicBlock::OperationNodePtr LogicBlock::foldConstants(const OperationNodePtr& n
     for (const OperationNodePtr& child : node->children)
         if (!isConstant(child))
             return node;
-    return constant(node->evaluate());
+    EvaluationScope scope;
+    Value folded = node->evaluate();
+    if (FlagData::isArenaType(folded.type))
+        return node;
+    return constant(std::move(folded));
 }
 
 FlagDataPtr LogicBlock::evaluate(std::string_view expression)
@@ -2464,7 +3333,7 @@ FlagDataPtr LogicBlock::evaluate(std::string_view expression)
     if (!root)
         return FlagData::MakeFlag("");
 
-    HookCacheScope cacheScope;
+    EvaluationScope scope;
     return root->evaluate().toFlag();
 }
 
@@ -2488,7 +3357,7 @@ std::shared_ptr<const LogicBlock::Expression> LogicBlock::Expression::compile(st
 
 LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::string* fileName) const
 {
-    HookCacheScope cacheScope;
+    EvaluationScope scope;
     Value result;
     bool ok = false;
     if (valid)
@@ -2499,11 +3368,20 @@ LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::stri
     }
     if (success)
         *success = ok;
+    if (FlagData::isArenaType(result.type) && evalDepth == 1) [[unlikely]]
+        result = escapeResult(result);
     return result;
+}
+
+OwnedValue LogicBlock::Expression::evaluateOwned(bool* success, std::string* fileName) const
+{
+    EvaluationScope scope;
+    return OwnedValue(evaluateValue(success, fileName));
 }
 
 FlagDataPtr LogicBlock::Expression::evaluate(bool* success, std::string* fileName) const
 {
+    EvaluationScope scope;
     return evaluateValue(success, fileName).toFlag();
 }
 
@@ -2538,6 +3416,14 @@ const LogicBlock::Expression* LogicFlag::getExpression()
 }
 
 LogicBlock::Value LogicFlag::evaluateValue()
+{
+    if (!FlagData::isArenaType(type)) [[likely]]
+        return evaluateChecked();
+    EvaluationScope scope;
+    return leaveScope(evaluateChecked());
+}
+
+LogicBlock::Value LogicFlag::evaluateChecked()
 {
     const LogicBlock::Expression* e = getExpression();
     if (!e->isValid()) {
@@ -2846,11 +3732,12 @@ std::optional<LogicBlock::Assignment> LogicBlock::Assignment::parse(std::string_
 
 bool LogicBlock::Assignment::execute(std::string* fileName) const
 {
+    EvaluationScope scope;
     if (!condition.empty()) {
         std::shared_ptr<const Expression> conditionExpression = compiledCondition ? compiledCondition : Expression::compile(condition, fileName);
         bool ok = true;
         Value conditionValue = conditionExpression->evaluateValue(&ok, fileName);
-        if (!ok || !conditionValue.asBool())
+        if (!ok || !truth(conditionValue))
             return false;
     }
 
@@ -2879,6 +3766,21 @@ bool LogicBlock::Assignment::execute(std::string* fileName) const
         case FlagData::BOOL:
             target = value.asBool();
             break;
+        case FlagData::VEC2:
+            target = value.asVec2();
+            break;
+        case FlagData::VEC3:
+            target = value.asVec3();
+            break;
+        case FlagData::VEC4:
+            target = value.asVec4();
+            break;
+        case FlagData::QUAT:
+            target = value.asQuat();
+            break;
+        case FlagData::ENTITY:
+            target = value.asEntity();
+            break;
         case FlagData::STRING:
         default:
             target = value.asString();
@@ -2887,8 +3789,241 @@ bool LogicBlock::Assignment::execute(std::string* fileName) const
     return true;
 }
 
+namespace {
+
+using Arguments = LogicBlock::Arguments;
+using Function = LogicBlock::Function;
+constexpr FlagData::Type ANY = FlagData::NONE;
+
+Value argumentError(const char* function, const char* expected, const Value& got)
+{
+    typeError(std::string(function) + ": expected " + expected + ", got " + typeName(got.type));
+    return Value();
+}
+
+template <typename F>
+Value withVector(const char* function, const Value& v, F&& f)
+{
+    switch (v.type) {
+        case FlagData::VEC2: return f(v.v2);
+        case FlagData::VEC3: return f(*v.v3);
+        case FlagData::VEC4: return f(*v.v4);
+        default: return argumentError(function, "a vector", v);
+    }
+}
+
+template <typename F>
+Value withVectors(const char* function, const Value& a, const Value& b, F&& f)
+{
+    if (a.type != b.type)
+        return argumentError(function, typeName(a.type), b);
+    switch (a.type) {
+        case FlagData::VEC2: return f(a.v2, b.v2);
+        case FlagData::VEC3: return f(*a.v3, *b.v3);
+        case FlagData::VEC4: return f(*a.v4, *b.v4);
+        default: return argumentError(function, "a vector", a);
+    }
+}
+
+template <typename V>
+V broadcast(const Value& v, FlagData::Type type)
+{
+    if (v.isNumeric())
+        return V(v.asFloat());
+    if (v.type != type)
+        return V(0.0f);
+    if constexpr (V::length() == 2) return v.v2;
+    else if constexpr (V::length() == 3) return *v.v3;
+    else return *v.v4;
+}
+
+bool broadcastable(const Value& v, FlagData::Type type)
+{
+    return v.isNumeric() || v.type == type;
+}
+
+template <typename F>
+Value componentwise(const char* function, const Value* args, size_t count, F&& f)
+{
+    FlagData::Type type = FlagData::NONE;
+    bool allInt = true;
+    for (size_t i = 0; i < count; i++) {
+        if (FlagData::isVectorType(args[i].type) && args[i].type != FlagData::QUAT) {
+            if (type == FlagData::NONE)
+                type = args[i].type;
+        } else if (!args[i].isNumeric())
+            return argumentError(function, "numbers or vectors", args[i]);
+        allInt = allInt && args[i].type == FlagData::INT;
+    }
+    for (size_t i = 0; i < count; i++)
+        if (type != FlagData::NONE && !broadcastable(args[i], type))
+            return argumentError(function, typeName(type), args[i]);
+    auto apply = [&](auto zero) -> Value {
+        using V = decltype(zero);
+        V v[3];
+        for (size_t i = 0; i < count; i++)
+            v[i] = broadcast<V>(args[i], type);
+        return Value(f(v[0], v[1], v[2]));
+    };
+    switch (type) {
+        case FlagData::VEC2: return apply(vec2());
+        case FlagData::VEC3: return apply(vec3());
+        case FlagData::VEC4: return apply(vec4());
+        default: break;
+    }
+    if (allInt) {
+        int v[3] = { 0, 0, 0 };
+        for (size_t i = 0; i < count; i++)
+            v[i] = args[i].i;
+        return Value(f(v[0], v[1], v[2]));
+    }
+    float v[3] = { 0.0f, 0.0f, 0.0f };
+    for (size_t i = 0; i < count; i++)
+        v[i] = args[i].asFloat();
+    return Value(f(v[0], v[1], v[2]));
+}
+
+const quat* quatArgument(const char* function, const Value& v)
+{
+    if (v.type == FlagData::QUAT)
+        return v.q;
+    argumentError(function, "a quat", v);
+    return nullptr;
+}
+
+void registerVectorFunctions()
+{
+    const FlagData::Type F = FlagData::FLOAT;
+    auto reg = [](const char* name, FlagData::Type ret, std::vector<FlagData::Type> types, Function::FuncType f) {
+        LogicBlock::registerFunction(Function(name, ret, types, std::move(f)));
+    };
+
+    reg("vec2", FlagData::VEC2, { F, F }, [](const Arguments& a) { return Value(vec2(a[0].asFloat(), a[1].asFloat())); });
+    reg("vec2", FlagData::VEC2, { ANY }, [](const Arguments& a) -> Value {
+        switch (a[0].type) {
+            case FlagData::VEC3: return Value(vec2(*a[0].v3));
+            case FlagData::VEC4: return Value(vec2(*a[0].v4));
+            case FlagData::VEC2: return a[0];
+            default: return a[0].isNumeric() ? Value(vec2(a[0].asFloat())) : argumentError("vec2", "a number or a vector", a[0]);
+        }
+    });
+    reg("vec3", FlagData::VEC3, { F, F, F }, [](const Arguments& a) { return Value(vec3(a[0].asFloat(), a[1].asFloat(), a[2].asFloat())); });
+    reg("vec3", FlagData::VEC3, { ANY, F }, [](const Arguments& a) -> Value {
+        if (a[0].type != FlagData::VEC2)
+            return argumentError("vec3", "a vec2", a[0]);
+        return Value(vec3(a[0].v2, a[1].asFloat()));
+    });
+    reg("vec3", FlagData::VEC3, { ANY }, [](const Arguments& a) -> Value {
+        switch (a[0].type) {
+            case FlagData::VEC4: return Value(vec3(*a[0].v4));
+            case FlagData::VEC3: return a[0];
+            default: return a[0].isNumeric() ? Value(vec3(a[0].asFloat())) : argumentError("vec3", "a number, a vec3 or a vec4", a[0]);
+        }
+    });
+    reg("vec4", FlagData::VEC4, { F, F, F, F }, [](const Arguments& a) { return Value(vec4(a[0].asFloat(), a[1].asFloat(), a[2].asFloat(), a[3].asFloat())); });
+    reg("vec4", FlagData::VEC4, { ANY, F, F }, [](const Arguments& a) -> Value {
+        if (a[0].type != FlagData::VEC2)
+            return argumentError("vec4", "a vec2", a[0]);
+        return Value(vec4(a[0].v2, a[1].asFloat(), a[2].asFloat()));
+    });
+    reg("vec4", FlagData::VEC4, { ANY, F }, [](const Arguments& a) -> Value {
+        if (a[0].type != FlagData::VEC3)
+            return argumentError("vec4", "a vec3", a[0]);
+        return Value(vec4(*a[0].v3, a[1].asFloat()));
+    });
+    reg("vec4", FlagData::VEC4, { ANY }, [](const Arguments& a) -> Value {
+        if (a[0].type == FlagData::VEC4)
+            return a[0];
+        return a[0].isNumeric() ? Value(vec4(a[0].asFloat())) : argumentError("vec4", "a number or a vec4", a[0]);
+    });
+    reg("quat", FlagData::QUAT, { F, F, F, F }, [](const Arguments& a) { return Value(quat(a[0].asFloat(), a[1].asFloat(), a[2].asFloat(), a[3].asFloat())); });
+    reg("quat", FlagData::QUAT, { ANY }, [](const Arguments& a) -> Value {
+        if (a[0].type == FlagData::QUAT)
+            return a[0];
+        if (a[0].type == FlagData::VEC3)
+            return Value(quat(*a[0].v3));
+        return argumentError("quat", "a quat or a vec3 of euler angles", a[0]);
+    });
+    reg("angle_axis", FlagData::QUAT, { F, ANY }, [](const Arguments& a) -> Value {
+        if (a[1].type != FlagData::VEC3)
+            return argumentError("angle_axis", "a vec3 axis", a[1]);
+        float axisLength = length(*a[1].v3);
+        if (axisLength == 0.0f)
+            return Value(identityQuat);
+        return Value(angleAxis(a[0].asFloat(), *a[1].v3 / axisLength));
+    });
+    reg("euler", FlagData::VEC3, { ANY }, [](const Arguments& a) -> Value {
+        const quat* q = quatArgument("euler", a[0]);
+        return q ? Value(eulerAngles(*q)) : Value();
+    });
+    reg("inverse", FlagData::QUAT, { ANY }, [](const Arguments& a) -> Value {
+        const quat* q = quatArgument("inverse", a[0]);
+        return q ? Value(inverse(*q)) : Value();
+    });
+    reg("slerp", FlagData::QUAT, { ANY, ANY, F }, [](const Arguments& a) -> Value {
+        const quat* x = quatArgument("slerp", a[0]);
+        const quat* y = x ? quatArgument("slerp", a[1]) : nullptr;
+        return y ? Value(slerp(*x, *y, a[2].asFloat())) : Value();
+    });
+    reg("radians", F, { F }, [](const Arguments& a) { return Value(radians(a[0].asFloat())); });
+    reg("degrees", F, { F }, [](const Arguments& a) { return Value(degrees(a[0].asFloat())); });
+
+    reg("length", F, { ANY }, [](const Arguments& a) -> Value {
+        if (a[0].type == FlagData::QUAT)
+            return Value(length(*a[0].q));
+        return withVector("length", a[0], [](const auto& v) { return Value(length(v)); });
+    });
+    reg("normalize", ANY, { ANY }, [](const Arguments& a) -> Value {
+        if (a[0].type == FlagData::QUAT)
+            return Value(normalize(*a[0].q));
+        return withVector("normalize", a[0], [](const auto& v) {
+            float size = length(v);
+            return Value(size == 0.0f ? v : v / size);
+        });
+    });
+    reg("distance", F, { ANY, ANY }, [](const Arguments& a) {
+        return withVectors("distance", a[0], a[1], [](const auto& x, const auto& y) { return Value(distance(x, y)); });
+    });
+    reg("dot", F, { ANY, ANY }, [](const Arguments& a) -> Value {
+        if (a[0].type == FlagData::QUAT && a[1].type == FlagData::QUAT)
+            return Value(dot(*a[0].q, *a[1].q));
+        return withVectors("dot", a[0], a[1], [](const auto& x, const auto& y) { return Value(dot(x, y)); });
+    });
+    reg("cross", FlagData::VEC3, { ANY, ANY }, [](const Arguments& a) -> Value {
+        if (a[0].type != FlagData::VEC3)
+            return argumentError("cross", "a vec3", a[0]);
+        if (a[1].type != FlagData::VEC3)
+            return argumentError("cross", "a vec3", a[1]);
+        return Value(cross(*a[0].v3, *a[1].v3));
+    });
+    reg("mix", ANY, { ANY, ANY, F }, [](const Arguments& a) -> Value {
+        float t = a[2].asFloat();
+        if (a[0].type == FlagData::QUAT && a[1].type == FlagData::QUAT)
+            return Value(slerp(*a[0].q, *a[1].q, t));
+        if (a[0].isNumeric() && a[1].isNumeric())
+            return Value(mix(a[0].asFloat(), a[1].asFloat(), t));
+        return withVectors("mix", a[0], a[1], [t](const auto& x, const auto& y) { return Value(mix(x, y, t)); });
+    });
+    reg("abs", ANY, { ANY }, [](const Arguments& a) {
+        return componentwise("abs", a.begin(), 1, [](const auto& x, const auto&, const auto&) { return abs(x); });
+    });
+    reg("min", ANY, { ANY, ANY }, [](const Arguments& a) {
+        return componentwise("min", a.begin(), 2, [](const auto& x, const auto& y, const auto&) { return min(x, y); });
+    });
+    reg("max", ANY, { ANY, ANY }, [](const Arguments& a) {
+        return componentwise("max", a.begin(), 2, [](const auto& x, const auto& y, const auto&) { return max(x, y); });
+    });
+    reg("clamp", ANY, { ANY, ANY, ANY }, [](const Arguments& a) {
+        return componentwise("clamp", a.begin(), 3, [](const auto& x, const auto& lo, const auto& hi) { return clamp(x, lo, hi); });
+    });
+}
+
+}
+
 void LogicBlock::registerAllFunctions()
 {
+    registerVectorFunctions();
+
     LogicBlock::registerFunction(
         LogicBlock::Function(
             "base",
@@ -3381,23 +4516,23 @@ LogicBlock::Value LogicBytecode::evaluate() const
     VM_OP(GT_CONST) compareInPlace<Comparison::GT>(v[top - 1], constants[ip->arg]); VM_NEXT();
     VM_OP(GE_CONST) compareInPlace<Comparison::GE>(v[top - 1], constants[ip->arg]); VM_NEXT();
 
-    VM_OP(NOT) setBool(v[top - 1], !v[top - 1].asBool()); VM_NEXT();
-    VM_OP(TO_BOOL) setBool(v[top - 1], v[top - 1].asBool()); VM_NEXT();
+    VM_OP(NOT) setBool(v[top - 1], !truth(v[top - 1])); VM_NEXT();
+    VM_OP(TO_BOOL) setBool(v[top - 1], truth(v[top - 1])); VM_NEXT();
 
     VM_OP(JUMP) ip += ip->arg - 1; VM_NEXT();
     VM_OP(JUMP_IF_FALSE)
-        if (!v[--top].asBool())
+        if (!truth(v[--top]))
             ip += ip->arg - 1;
         VM_NEXT();
     VM_OP(JUMP_IF_FALSE_KEEP)
-        if (!v[top - 1].asBool()) {
+        if (!truth(v[top - 1])) {
             v[top - 1] = Value(false);
             ip += ip->arg - 1;
         } else
             top--;
         VM_NEXT();
     VM_OP(JUMP_IF_TRUE_KEEP)
-        if (v[top - 1].asBool()) {
+        if (truth(v[top - 1])) {
             v[top - 1] = Value(true);
             ip += ip->arg - 1;
         } else
