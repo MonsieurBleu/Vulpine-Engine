@@ -161,6 +161,7 @@ struct FlagOperator
     std::function<glm::quat(void *)> as_quat = [](void *){return glm::quat(1, 0, 0, 0);};
     
     std::function<std::string(void *)> as_string = [](void *){return "";};
+    static void BindAll();
 };
 
 struct FlagTranslate
@@ -177,5 +178,4 @@ struct FlagTranslate
     operator glm::quat(){return i->as_quat(i.getData());};
 
     operator std::string(){return i->as_string(i.getData());};
-    static void BindAll();
 };
