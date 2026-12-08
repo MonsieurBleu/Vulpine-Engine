@@ -162,3 +162,5 @@ class DataLoader
         static T read(VulpineTextBuffRef buff);
         static T read(VulpineTextBuffRef buff, Entity *e);
 };
+
+template<typename T> void loadAllInfos(std::string type, bool autoLoadData = false);

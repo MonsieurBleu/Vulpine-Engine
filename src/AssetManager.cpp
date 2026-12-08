@@ -565,14 +565,16 @@ template<>
 Flags& Loader<Flags>::loadFromInfos()
 {
     EARLY_RETURN_IF_LOADED
-    LOADER_ASSERT(NEW_VALUE)
     
     buff->resetData();
     buff->read();
+    
+    LOADER_ASSERT(NEW_VALUE)    
     r = DataLoader<Flags>::read(buff);
 
     for(auto &i : r.getAllFlagsMap())
     {
+
         AssetVersion flagver(buff->getSource() + "/{virtual}/" + i.first + ".vFlag");
 
         // flagver.file = i.first;
@@ -581,7 +583,16 @@ Flags& Loader<Flags>::loadFromInfos()
 
         // AssetLoadInfos::addToGlobalList(flagver);
 
-        AssetLoadInfos::assetList["Flag"][i.first].push_back(flagver);
+        bool arleadyExist = false;
+        for(auto &j : AssetLoadInfos::assetList["Flag"][i.first])
+            if(j.version == flagver.version)
+            {
+                j = flagver;
+                arleadyExist = true;
+            }
+
+        if(!arleadyExist)
+            AssetLoadInfos::assetList["Flag"][i.first].push_back(flagver);
     }
 
     EXIT_ROUTINE_AND_RETURN
@@ -601,10 +612,20 @@ Flags& Loader<Flags>::loadFromInfos()
 template<>
 Flag& Loader<Flag>::loadFromInfos()
 {
+    // WARNING_MESSAGE(PRINTVAR(name))
+
     EARLY_RETURN_IF_LOADED
+
+    // WARNING_MESSAGE(buff->originalData)
+
+    buff->resetData();
+    buff->read();
+
     LOADER_ASSERT(NEW_VALUE)
 
     std::string flagListName = buff->read();
+
+    // WARNING_MESSAGE(PRINTVAR(flagListName))
 
     r = Loader<Flags>::get(flagListName)[name];
     Flags::attachHooks(name, r);

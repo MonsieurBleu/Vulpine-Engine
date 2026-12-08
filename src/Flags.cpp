@@ -416,7 +416,9 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
 {
     Flags data;
 
-    buff->read();
+    data.filewatcher = Filewatcher(buff->getSource());
+
+    // buff->read();
 
     const char* name = buff->read();
     if (strcmp(name, "Flags") != 0) {
