@@ -154,4 +154,6 @@ struct FlagOperator
     std::function<glm::quat(void *)> as_quat = [](void *){return glm::quat(1, 0, 0, 0);};
     
     std::function<std::string(void *)> as_string = [](void *){return "";};
+
+    static void BindAll();
 };
