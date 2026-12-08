@@ -664,6 +664,8 @@ private:
 
 public:
 
+    Filewatcher filewatcher;
+
     bool writeAsSaveFileMode = false;
 
     static Flag& getFlag(const std::string& name);

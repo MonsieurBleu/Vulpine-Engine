@@ -14,7 +14,7 @@
 
 #include <Flags.hpp>
 
-template<typename T> void loadAllInfos(std::string type, bool autoLoadData = false)
+template<typename T> void loadAllInfos(std::string type, bool autoLoadData)
 {
     auto assetList = AssetLoadInfos::assetList[type];
 
