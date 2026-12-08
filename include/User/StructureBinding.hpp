@@ -65,10 +65,17 @@ struct VulpineBind
                 return buffer ? buffer.get() : data;
             };
 
-            const Node *getNode()
+            const Node *getNode() const
             {
                 return node;
             }
+
+            const Node *operator->(){return node;};
+
+            operator bool()
+            {
+                return node != nullptr and (buffer ? buffer.get() : data) != nullptr;
+            };
 
             Iterator branch(const char *name) const
             {
@@ -154,4 +161,22 @@ struct FlagOperator
     std::function<glm::quat(void *)> as_quat = [](void *){return glm::quat(1, 0, 0, 0);};
     
     std::function<std::string(void *)> as_string = [](void *){return "";};
+
+    template<typename T> T as();
+};
+
+struct FlagTranslate
+{
+    FlagTranslate(VulpineBind<FlagOperator>::Iterator i) : i(i){};
+    VulpineBind<FlagOperator>::Iterator i;
+
+    operator bool(){return i->as_bool(i.getData());};
+    operator int(){return i->as_int(i.getData());};
+    operator float(){return i->as_float(i.getData());};
+   
+    operator glm::vec2(){return i->as_vec2(i.getData());};
+    operator glm::vec3(){return i->as_vec3(i.getData());};
+    operator glm::quat(){return i->as_quat(i.getData());};
+
+    operator std::string(){return i->as_string(i.getData());};
 };
