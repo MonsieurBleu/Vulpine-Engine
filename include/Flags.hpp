@@ -19,6 +19,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <User/StructureBinding.hpp>
+
 class Entity;
 typedef std::shared_ptr<Entity> EntityRef;
 
@@ -762,6 +764,14 @@ public:
 
 // static inline Flags flags;
 
+struct FlagOperator
+{
+    FlagOperator(){};
+    FlagOperator(FlagData::Type type) : unaryType(type){};
+    FlagData::Type unaryType = FlagData::NONE;
+    static void BindAll();
+};
+
 struct LogicFlag;
 
 class LogicBlock {
@@ -1080,7 +1090,8 @@ private:
             EQUALITY,
             LOGICAL_AND,
             LOGICAL_OR,
-            CONDITIONAL
+            CONDITIONAL,
+            ACCESS
         } nodeType;
 
         std::vector<std::shared_ptr<OperationNode>> children;
@@ -1285,6 +1296,18 @@ private:
         Value evaluate() const override;
     };
 
+    /*
+        Will be changed soon to cache branching pointers instead of access token
+    */
+    struct AccessNode : OperationNode {
+
+        std::vector<std::string> accessTokens; 
+
+        AccessNode(const std::string & value);
+
+        Value evaluate() const override;
+    };
+
     class Token {
     public:
         GENERATE_ENUM_FAST_REVERSE(TokenType,
@@ -1307,7 +1330,8 @@ private:
             GREATER_THAN_OR_EQUAL,
             IF,
             THEN,
-            ELSE
+            ELSE,
+            ACCESS_MEMBER
         );
 
         TokenType type;

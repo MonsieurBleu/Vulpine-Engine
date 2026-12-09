@@ -2781,6 +2781,109 @@ LogicBlock::Value LogicBlock::ConditionalNode::evaluate() const
     return Value(std::string());
 }
 
+/*
+    Will be changed soon to cache branching pointers instead of access token
+*/
+LogicBlock::AccessNode::AccessNode(const std::string & value)
+{
+    for(auto c : value)
+    {
+        if(c == '.')
+        {
+            accessTokens.push_back("");
+        }
+        else
+        {
+            accessTokens.back() += c;
+        }
+    }
+
+    nodeType = ACCESS;
+    expectedChildren = 1;
+}
+
+LogicBlock::Value LogicBlock::AccessNode::evaluate() const
+{
+    auto base = children[0]->evaluate();
+
+    // Keep all iterator loaded in memory when evaluating access (prevent memory crashes due to virtual members)
+    // Allocated to a big number like 32 to avoid excessive re-allocation
+    static std::vector<VulpineBind<FlagOperator>::Iterator> iterators; 
+
+
+    const int size = accessTokens.size()+1;
+    // Only trigger memory allocation if the new size is the biggest to have occured yet in any access operator
+    iterators.resize(size);
+    
+    /*
+        Initialiasing first itterator
+    */
+    switch (base.type)
+    {
+        case FlagData::INT    : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.i);   break;
+        case FlagData::FLOAT  : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.f);   break;
+        case FlagData::BOOL   : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.b);   break;
+        case FlagData::STRING : iterators[0] = VulpineBind<FlagOperator>::Iterator((std::string *)base.str);  break;
+        case FlagData::VEC2   : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.v2);  break;
+        case FlagData::VEC3   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec3 *)base.v3);   break;
+        case FlagData::VEC4   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec4 *)base.v4);   break;
+        case FlagData::QUAT   : iterators[0] = VulpineBind<FlagOperator>::Iterator((quat *)base.q);    break;
+        case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator((Entity *)base.e);    break;
+        default: 
+            /*
+                something something unsuported type for first tokken something
+            */
+            ERROR_MESSAGE()
+        return Value();
+    }
+    
+    /*
+        Browsing trough the structure hierarchy, one tokken at a time
+    */
+    for(int i = 1; i < size; i++)
+    {
+        iterators[i] = iterators[i-1].branch(accessTokens[i-1].c_str());
+
+        if(!iterators[i])
+        {
+            /*
+                something something invalid access tokken at position i
+            */
+
+            ERROR_MESSAGE()
+
+            return Value();
+        }
+    }
+
+    auto &last = iterators.back();
+
+    /*
+        Evaluating the result
+    */
+    switch (last->unaryType)
+    {
+        case FlagData::INT    : return Value(*(int *)last.getData());
+        case FlagData::FLOAT  : return Value(*(float *)last.getData());
+        case FlagData::BOOL   : return Value(*(bool *)last.getData());
+        case FlagData::STRING : return Value(*(std::string *)last.getData());
+        case FlagData::VEC2   : return Value(*(vec2 *)last.getData());
+        case FlagData::VEC3   : return Value(*(vec3 *)last.getData());
+        case FlagData::VEC4   : return Value(*(vec4 *)last.getData());
+        case FlagData::QUAT   : return Value(*(quat *)last.getData());
+        case FlagData::ENTITY : return Value((Entity *)last.getData());
+        default: 
+            /*
+                something something unsuported type for final tokken something
+            */
+
+            ERROR_MESSAGE()
+        break;
+    }
+
+    return Value();
+}
+
 bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std::vector<std::pair<int, int>> &tokenPositions)
 {
     const size_t base = vError.column_start;
@@ -2849,6 +2952,28 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 i = end;
                 continue;
             }
+            case '.':{
+                size_t start = i;
+
+                while (i < n) {
+                    char w = str[i];
+                    if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
+                        break;
+                    if (w == '$' && i + 1 < n && str[i + 1] == '{')
+                        break;
+                    i++;
+                }
+                if (i == start)
+                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, std::string("unexpected character '") + c + "'");
+
+                std::string_view word = str.substr(start, i - start);
+
+                // WARNING_MESSAGE((int)tokens.back().toOperationNode(0)->evaluate().type)
+
+                push(Token::ACCESS_MEMBER, word, start, i - 1);
+
+                continue;
+            }
             default:
                 break;
         }
@@ -2864,12 +2989,15 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         }
 
         size_t start = i;
+        // bool containsMemberAccess = false;
         while (i < n) {
             char w = str[i];
-            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
+            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~.", w))
                 break;
             if (w == '$' && i + 1 < n && str[i + 1] == '{')
                 break;
+            // if(w == '.')
+            //     containsMemberAccess = true;
             i++;
         }
         if (i == start)
@@ -2877,6 +3005,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
 
         std::string_view word = str.substr(start, i - start);
 
+        // if (containsMemberAccess){ push(Token::ACCESS_MEMBER, word, start, i - 1); continue;}
         if (word == "if") { push(Token::IF, word, start, i - 1); continue; }
         if (word == "then") { push(Token::THEN, word, start, i - 1); continue; }
         if (word == "else") { push(Token::ELSE, word, start, i - 1); continue; }
@@ -3028,6 +3157,9 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
             return std::make_shared<MultiplicationOperatorNode>(MultiplicationOperatorNode::MultiplicationType::MULTIPLY);
         case DIVIDE:
             return std::make_shared<MultiplicationOperatorNode>(MultiplicationOperatorNode::MultiplicationType::DIVIDE);
+        case ACCESS_MEMBER:
+            return std::make_shared<AccessNode>(value);
+
         default:
             WARNING_MESSAGE("Unsupported token type for operation node conversion");
             return nullptr;
@@ -3078,6 +3210,7 @@ struct LogicBlock::Parser {
             case Token::SUBTRACT: return 5;
             case Token::MULTIPLY:
             case Token::DIVIDE: return 6;
+            case Token::ACCESS_MEMBER: return 7;
             default: return -1;
         }
     }
@@ -3100,16 +3233,29 @@ struct LogicBlock::Parser {
             int p = precedence(tokens[i].type);
             if (p < minPrecedence)
                 break;
-            size_t opIdx = i++;
-            OperationNodePtr rhs = parseExpression(p + 1);
-            if (!rhs)
-                return nullptr;
-            OperationNodePtr node = makeNode(opIdx);
-            if (!node)
-                return nullptr;
-            node->addChild(lhs);
-            node->addChild(rhs);
-            lhs = node;
+
+            if(tokens[i].type == Token::ACCESS_MEMBER)
+            {
+                OperationNodePtr node = makeNode(i);
+                if (!node)
+                    return nullptr;
+                node->addChild(lhs);
+                lhs = node;
+                i++;
+            }
+            else
+            {
+                size_t opIdx = i++;
+                OperationNodePtr rhs = parseExpression(p + 1);
+                if (!rhs)
+                    return nullptr;
+                OperationNodePtr node = makeNode(opIdx);
+                if (!node)
+                    return nullptr;
+                node->addChild(lhs);
+                node->addChild(rhs);
+                lhs = node;
+            }
         }
         return lhs;
     }
@@ -3142,6 +3288,17 @@ struct LogicBlock::Parser {
             node->addChild(std::make_shared<FlagValueNode>(Value(-1)));
             return node;
         }
+
+        // if (is(Token::ACCESS_MEMBER)){
+
+        //     i++;
+        //     OperationNodePtr operand = parseUnary();
+        //     if (!operand)
+        //         return nullptr;
+        //     OperationNodePtr node = std::make_shared<AccessNode>();
+        //     node->addChild(operand);
+        //     return node;
+        // }
 
         return parsePrimary();
     }

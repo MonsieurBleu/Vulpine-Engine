@@ -147,35 +147,3 @@ class IO_Operator
 {
     
 };
-
-struct FlagOperator
-{
-    bool isUnary = false;
-
-    std::function<bool(void *)> as_bool = [](void *){return false;};
-    std::function<int(void *)> as_int = [](void *){return 0;};
-    std::function<float(void *)> as_float = [](void *){return 0.;};
-    
-    std::function<glm::vec2(void *)> as_vec2 = [](void *){return glm::vec2(0);};
-    std::function<glm::vec3(void *)> as_vec3 = [](void *){return glm::vec3(0);};
-    std::function<glm::quat(void *)> as_quat = [](void *){return glm::quat(1, 0, 0, 0);};
-    
-    std::function<std::string(void *)> as_string = [](void *){return "";};
-    static void BindAll();
-};
-
-struct FlagTranslate
-{
-    FlagTranslate(VulpineBind<FlagOperator>::Iterator i) : i(i){};
-    VulpineBind<FlagOperator>::Iterator i;
-
-    operator bool(){return i->as_bool(i.getData());};
-    operator int(){return i->as_int(i.getData());};
-    operator float(){return i->as_float(i.getData());};
-   
-    operator glm::vec2(){return i->as_vec2(i.getData());};
-    operator glm::vec3(){return i->as_vec3(i.getData());};
-    operator glm::quat(){return i->as_quat(i.getData());};
-
-    operator std::string(){return i->as_string(i.getData());};
-};
