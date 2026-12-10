@@ -259,7 +259,7 @@ FlagData* Flag::missing() const
         if (name.empty())
             WARNING_MESSAGE("Using a flag that has no value")
         else
-            WARNING_MESSAGE("Flag \"" + name + "\" doesn't exist")
+            WARNING_MESSAGE("Unknown flag: " + name)
     }
     return &sentinel;
 }
@@ -275,17 +275,17 @@ FlagData& FlagData::operator=(int v)
 {
     invalidateHookCache();
     if(type != INT) {
-        WARNING_MESSAGE("Trying to assign int to non-int Flag");
+        WARNING_MESSAGE("Can't assign int to non-int Flag");
         return *this;
     }
 
     if(isScripted) {
-        WARNING_MESSAGE("Trying to assign int to scripted Flag");
+        WARNING_MESSAGE("Can't assign int to scripted Flag");
         return *this;
     }
 
     if(isLogicBlock) {
-        WARNING_MESSAGE("Trying to assign int to logic block Flag");
+        WARNING_MESSAGE("Can't assign int to logic block Flag");
         return *this;
     }
 
@@ -297,17 +297,17 @@ FlagData& FlagData::operator=(float v)
 {
     invalidateHookCache();
     if(type != FLOAT) {
-        WARNING_MESSAGE("Trying to assign float to non-float Flag");
+        WARNING_MESSAGE("Can't assign float to non-float Flag");
         return *this;
     }
 
     if(isScripted) {
-        WARNING_MESSAGE("Trying to assign float to scripted Flag");
+        WARNING_MESSAGE("Can't assign float to scripted Flag");
         return *this;
     }
 
     if(isLogicBlock) {
-        WARNING_MESSAGE("Trying to assign float to logic block Flag");
+        WARNING_MESSAGE("Can't assign float to logic block Flag");
         return *this;
     }
 
@@ -319,23 +319,23 @@ FlagData& FlagData::operator=(const std::string& v)
 {
     invalidateHookCache();
     if(type != STRING) {
-        WARNING_MESSAGE("Trying to assign string to non-string Flag");
+        WARNING_MESSAGE("Can't assign string to non-string Flag");
         return *this;
     }
 
     if(isScripted) {
-        WARNING_MESSAGE("Trying to assign string to scripted Flag");
+        WARNING_MESSAGE("Can't assign string to scripted Flag");
         return *this;
     }
 
     if(isLogicBlock) {
-        WARNING_MESSAGE("Trying to assign string to logic block Flag");
+        WARNING_MESSAGE("Can't assign string to logic block Flag");
         return *this;
     }
 
     if(isTemplate) {
 
-        WARNING_MESSAGE("Trying to assign string to template Flag");
+        WARNING_MESSAGE("Can't assign string to template Flag");
         return *this;
     }
 
@@ -347,17 +347,17 @@ FlagData& FlagData::operator=(bool v)
 {
     invalidateHookCache();
     if(type != BOOL) {
-        WARNING_MESSAGE("Trying to assign bool to non-bool Flag");
+        WARNING_MESSAGE("Can't assign bool to non-bool Flag");
         return *this;
     }
 
     if(isScripted) {
-        WARNING_MESSAGE("Trying to assign bool to scripted Flag");
+        WARNING_MESSAGE("Can't assign bool to scripted Flag");
         return *this;
     }
 
     if(isLogicBlock) {
-        WARNING_MESSAGE("Trying to assign bool to logic block Flag");
+        WARNING_MESSAGE("Can't assign bool to logic block Flag");
         return *this;
     }
 
@@ -372,11 +372,11 @@ bool checkAssignable(FlagData& flag, FlagData::Type type)
     FlagData::invalidateHookCache();
     const char* name = FlagData::TypeReverseMap[type].c_str();
     if (flag.type != type) {
-        WARNING_MESSAGE("Trying to assign ", name, " to a ", flag.typeToString(), " Flag");
+        WARNING_MESSAGE("Can't assign ", name, " to a ", flag.typeToString(), " Flag");
         return false;
     }
     if (flag.isComputed()) {
-        WARNING_MESSAGE("Trying to assign ", name, " to a computed Flag");
+        WARNING_MESSAGE("Can't assign ", name, " to a computed Flag");
         return false;
     }
     return true;
@@ -423,12 +423,12 @@ template <>
 FlagData& FlagData::operator=<int>(const ScriptNameWrapper& v)
 {
     if(type != INT) {
-        WARNING_MESSAGE("Trying to assign scripted int to non-int Flag");
+        WARNING_MESSAGE("Can't assign scripted int to non-int Flag");
         return *this;
     }
 
     if(!isScripted) {
-        WARNING_MESSAGE("Trying to assign scripted int to non-scripted Flag");
+        WARNING_MESSAGE("Can't assign scripted int to non-scripted Flag");
         return *this;
     }
 
@@ -440,12 +440,12 @@ template <>
 FlagData& FlagData::operator=<float>(const ScriptNameWrapper& v)
 {
     if(type != FLOAT) {
-        WARNING_MESSAGE("Trying to assign scripted float to non-float Flag");
+        WARNING_MESSAGE("Can't assign scripted float to non-float Flag");
         return *this;
     }
 
     if(!isScripted) {
-        WARNING_MESSAGE("Trying to assign scripted float to non-scripted Flag");
+        WARNING_MESSAGE("Can't assign scripted float to non-scripted Flag");
         return *this;
     }
 
@@ -457,12 +457,12 @@ template <>
 FlagData& FlagData::operator=<std::string>(const ScriptNameWrapper& v)
 {
     if(type != STRING) {
-        WARNING_MESSAGE("Trying to assign scripted string to non-string Flag");
+        WARNING_MESSAGE("Can't assign scripted string to non-string Flag");
         return *this;
     }
 
     if(!isScripted) {
-        WARNING_MESSAGE("Trying to assign scripted string to non-scripted Flag");
+        WARNING_MESSAGE("Can't assign scripted string to non-scripted Flag");
         return *this;
     }
 
@@ -474,12 +474,12 @@ template <>
 FlagData& FlagData::operator=<bool>(const ScriptNameWrapper& v)
 {
     if(type != BOOL) {
-        WARNING_MESSAGE("Trying to assign scripted bool to non-bool Flag");
+        WARNING_MESSAGE("Can't assign scripted bool to non-bool Flag");
         return *this;
     }
 
     if(!isScripted) {
-        WARNING_MESSAGE("Trying to assign scripted bool to non-scripted Flag");
+        WARNING_MESSAGE("Can't assign scripted bool to non-scripted Flag");
         return *this;
     }
 
@@ -595,7 +595,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
 
     const char* name = buff->read();
     if (strcmp(name, "Flags") != 0) {
-        ERROR_MESSAGE("Expected to read 'Flags' but read '" + std::string(name) + "'");
+        ERROR_MESSAGE("Expected 'Flags', got '" + std::string(name) + "'");
         return data;
     }
 
@@ -728,7 +728,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                             break;
                         }
                         if (valueStr[0] != '\0' && strcmp(valueStr, "null") != 0)
-                            WARNING_MESSAGE("Entity flag '" + std::string(name) + "' can't have a value in a file, leave it out or write \"null\" (it starts as null)");
+                            WARNING_MESSAGE("Entity flag '" + std::string(name) + "' can't have a value");
                         data.setFlag(name, FlagData::MakeFlag(EntityRef()));
                         break;
                     default:
@@ -740,7 +740,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
             while (NEW_VALUE) {
                 std::string kind = buff->read();
                 if (kind != "hook") {
-                    WARNING_MESSAGE("Unknown hook entry '" + kind + "', expected 'hook'");
+                    WARNING_MESSAGE("Unknown hook entry '" + kind + "'");
                     continue;
                 }
                 std::string hookName = buff->read();
@@ -749,7 +749,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 int priority = HookPriority::Default;
                 if (!(expression.size() >= 2 && expression[0] == '$' && expression[1] == '(')) {
                     if (!HookPriority::parse(expression, priority))
-                        WARNING_MESSAGE("Invalid priority '" + expression + "' in hook '" + hookName + "'. Use a number or base, additive, multiplicative, override (or very_high, high, low, very_low), with an optional offset such as additive+2");
+                        WARNING_MESSAGE("Invalid priority '" + expression + "' in hook '" + hookName + "'");
                     expression = buff->read();
                 }
                 if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
@@ -820,7 +820,7 @@ bool FlagData::equals(const FlagDataPtr a, const FlagDataPtr b) {
         case FlagData::BOOL:
             return a->as_bool() == b->as_bool();
         default:
-            WARNING_MESSAGE("Unsupported flag type for equality operation");
+            WARNING_MESSAGE("Unsupported types for '=='");
             return false;
     }
 }
@@ -841,7 +841,7 @@ bool FlagData::lessThan(const FlagDataPtr a, const FlagDataPtr b) {
         case FlagData::FLOAT:
             return a->as_float() < b->as_float();
         default:
-            WARNING_MESSAGE("Unsupported flag type for less than operation");
+            WARNING_MESSAGE("Unsupported types for '<'");
             return false;
     }
 }
@@ -858,7 +858,7 @@ bool FlagData::greaterThan(const FlagDataPtr a, const FlagDataPtr b) {
         case FlagData::FLOAT:
             return a->as_float() > b->as_float();
         default:
-            WARNING_MESSAGE("Unsupported flag type for greater than operation");
+            WARNING_MESSAGE("Unsupported types for '>'");
             return false;
     }
 }
@@ -897,7 +897,7 @@ FlagDataPtr FlagData::add(const FlagDataPtr a, const FlagDataPtr b)
         return FlagData::MakeFlag(a->as_int() + b->as_int());
     }
 
-    WARNING_MESSAGE("Unsupported flag type for addition operation, returning 0");
+    WARNING_MESSAGE("Unsupported types for '+'");
     return FlagData::MakeFlag(0);
 }
 
@@ -910,7 +910,7 @@ FlagDataPtr FlagData::subtract(const FlagDataPtr a, const FlagDataPtr b)
         return FlagData::MakeFlag(a->as_int() - b->as_int());
     }
 
-    WARNING_MESSAGE("Unsupported flag type for subtraction operation, returning 0");
+    WARNING_MESSAGE("Unsupported types for '-'");
     return FlagData::MakeFlag(0);
 }
 
@@ -923,7 +923,7 @@ FlagDataPtr FlagData::multiply(const FlagDataPtr a, const FlagDataPtr b)
         return FlagData::MakeFlag(a->as_int() * b->as_int());
     }
 
-    WARNING_MESSAGE("Unsupported flag type for multiplication operation, returning 0");
+    WARNING_MESSAGE("Unsupported types for '*'");
     return FlagData::MakeFlag(0);
 }
 
@@ -933,19 +933,19 @@ FlagDataPtr FlagData::divide(const FlagDataPtr a, const FlagDataPtr b)
     {
         if (useFloat(a, b)) {
             if (b->as_float() == 0.0f) {
-                WARNING_MESSAGE("Division by zero in float division, returning 0.0f");
+                WARNING_MESSAGE("Division by zero");
                 return FlagData::MakeFlag(0.0f);
             }
             return FlagData::MakeFlag(a->as_float() / b->as_float());
         }
         if (b->as_int() == 0) {
-            WARNING_MESSAGE("Division by zero in int division, returning 0");
+            WARNING_MESSAGE("Division by zero");
             return FlagData::MakeFlag(0);
         }
         return FlagData::MakeFlag(a->as_int() / b->as_int());
     }
 
-    WARNING_MESSAGE("Unsupported flag type for division operation, returning 0");
+    WARNING_MESSAGE("Unsupported types for '/'");
     return FlagData::MakeFlag(0);
 }
 
@@ -1239,8 +1239,8 @@ std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& arg
     if (expectedArgTypes.size() != args.size()) {
         vError.success = false;
         vError.errorType = ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT;
-        vError.setMessage("In function " + name + ", expected " +
-            std::to_string(expectedArgTypes.size()) + " arguments, got " + std::to_string(args.size()) + ".");
+        vError.setMessage(name + " expects " +
+            std::to_string(expectedArgTypes.size()) + ", got " + std::to_string(args.size()));
         vError.printError();
         return std::nullopt;
     }
@@ -1256,10 +1256,10 @@ std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& arg
 
             vError.success = false;
             vError.errorType = ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_TYPE;
-            vError.setMessage("In function " + name + ", argument " +
-                std::to_string(i) + ": Expected " +
+            vError.setMessage(name + " argument " +
+                std::to_string(i) + ": expected " +
                 FlagData::TypeReverseMap[expectedArgTypes[i]] + ", got " +
-                FlagData::TypeReverseMap[args[i].type] + ".");
+                FlagData::TypeReverseMap[args[i].type]);
             if (i < argumentStringOffsets.size()) {
                 size_t base = vError.column_start;
                 vError.column_start = base + argumentStringOffsets[i].first;
@@ -2119,7 +2119,7 @@ Value evaluateTilde(size_t column)
 {
     HookFrame* frame = currentHookFrame;
     if (!frame) {
-        reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' can only be used in a hook");
+        reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' outside a hook");
         return Value(false);
     }
     if (!frame->hasTilde) {
@@ -2339,7 +2339,7 @@ void Flags::reportDormantHooks()
     std::lock_guard<std::mutex> lock(registry.mutex);
     for (auto& [name, hook] : registry.byName)
         if (!Loader<Flag>::loadingInfos.count(hook->target) && !(Loader<Flag>::getIfExist(hook->target) && Loader<Flag>::getIfExist(hook->target)->flag))
-            WARNING_MESSAGE("Hook '" + name + "' targets the flag '" + hook->target + "', which doesn't exist");
+            WARNING_MESSAGE("Hook '" + name + "': unknown flag '" + hook->target + "'");
 }
 
 LogicBlock::Value LogicBlock::TildeNode::evaluate() const
@@ -2483,7 +2483,7 @@ bool equalsSlow(const Value& a, const Value& b)
         case FlagData::STRING: return a.text() == b.asString();
         case FlagData::BOOL: return a.b == b.asBool();
         default:
-            WARNING_MESSAGE("Unsupported flag type for equality operation");
+            WARNING_MESSAGE("Unsupported types for '=='");
             return false;
     }
 }
@@ -2507,7 +2507,7 @@ bool compareSlow(const Value& a, const Value& b, bool less)
         case FlagData::INT: return less ? a.asInt() < b.asInt() : a.asInt() > b.asInt();
         case FlagData::FLOAT: return less ? a.asFloat() < b.asFloat() : a.asFloat() > b.asFloat();
         default:
-            WARNING_MESSAGE(less ? "Unsupported flag type for less than operation" : "Unsupported flag type for greater than operation");
+            WARNING_MESSAGE(less ? "Unsupported types for '<'" : "Unsupported types for '>'");
             return false;
     }
 }
@@ -2540,7 +2540,7 @@ Value vectorOp(const V& x, const V& y, char op)
         default:
             for (int i = 0; i < V::length(); i++)
                 if (y[i] == 0.0f) {
-                    WARNING_MESSAGE("Division by zero in vector division, returning a zero vector");
+                    WARNING_MESSAGE("Division by zero");
                     return Value(V(0.0f));
                 }
             return Value(x / y);
@@ -2563,7 +2563,7 @@ Value quatScalarOp(const quat& x, float s, char op)
         return Value(x * s);
     if (op == '/') {
         if (s == 0.0f) {
-            WARNING_MESSAGE("Division by zero in quat division, returning the identity quat");
+            WARNING_MESSAGE("Division by zero");
             return Value(identityQuat);
         }
         return Value(x / s);
@@ -2618,17 +2618,17 @@ Value arithmeticSlow(const Value& a, const Value& b, char op)
     if (isExtended(a.type) || isExtended(b.type))
         return vectorArithmetic(a, b, op);
 
-    WARNING_MESSAGE(std::string("Unsupported flag type for '") + op + "' operation, returning 0");
+    WARNING_MESSAGE(std::string("Unsupported types for '") + op + "'");
     return Value(0);
 }
 
 Value divisionByZero(bool isFloat)
 {
     if (isFloat) {
-        WARNING_MESSAGE("Division by zero in float division, returning 0.0f");
+        WARNING_MESSAGE("Division by zero");
         return Value(0.0f);
     }
-    WARNING_MESSAGE("Division by zero in int division, returning 0");
+    WARNING_MESSAGE("Division by zero");
     return Value(0);
 }
 
@@ -2765,8 +2765,8 @@ LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
                 counts += std::to_string(it->second[i].getArgCount());
             }
             reportError(ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT, errorColumn, errorColumn + functionName.size(),
-                "In function " + functionName + ", expected " + counts + " arguments, got " +
-                std::to_string(children.size()) + ".");
+                functionName + " expects " + counts + ", got " +
+                std::to_string(children.size()));
         }
         return Value(0);
     }
@@ -3010,11 +3010,11 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
             case '/': push(Token::DIVIDE, "/", i, i); i++; continue;
             case '&':
                 if (next != '&')
-                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '&', did you mean '&&'?");
+                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '&'");
                 push(Token::LOGICAL_AND, "&&", i, i + 1); i += 2; continue;
             case '|':
                 if (next != '|')
-                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '|', did you mean '||'?");
+                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '|'");
                 push(Token::LOGICAL_OR, "||", i, i + 1); i += 2; continue;
             case '!':
 
@@ -3023,7 +3023,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 continue;
             case '=':
                 if (next != '=')
-                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "'=' is not an operator here, use '==' to compare");
+                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '='");
                 push(Token::EQUALS, "==", i, i + 1); i += 2; continue;
             case '<':
                 if (next == '=') { push(Token::LESS_THAN_OR_EQUAL, "<=", i, i + 1); i += 2; }
@@ -3034,7 +3034,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 else { push(Token::GREATER_THAN, ">", i, i); i++; }
                 continue;
             case ',':
-                return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected ',' outside of a function call");
+                return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected ','");
             case '~': push(Token::FLAG, "~", i, i); i++; continue;
             case '"':
             case '\'': {
@@ -3115,7 +3115,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         if (j < n && str[j] == '(') {
             size_t close = findClosingParen(str, j);
             if (close == npos)
-                return fail(ErrorInfos::ErrorType::UNMATCHED_PARENS, j, n, "missing ')' for function call");
+                return fail(ErrorInfos::ErrorType::UNMATCHED_PARENS, j, n, "missing ')'");
             push(Token::FUNCTION, str.substr(start, close + 1 - start), start, close);
             i = close + 1;
             continue;
@@ -3158,7 +3158,7 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
             if (std::isalpha((unsigned char)value[0]) || value[0] == '_')
                 return std::make_shared<FlagRefNode>(value, false, column, column + value.size() - 1);
             reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1,
-                "unrecognized value '" + value + "' (flag names start with a letter or '_', use ${...} for other names)");
+                "unrecognized value '" + value + "'");
             return nullptr;
         }
         case FUNCTION:
@@ -3421,7 +3421,7 @@ struct LogicBlock::Parser {
             case Token::IF: {
                 size_t ifIdx = i++;
                 if (atEnd()) {
-                    error(ErrorInfos::ErrorType::MALFORMED_IF_STATEMENT, ifIdx, " missing condition");
+                    error(ErrorInfos::ErrorType::MALFORMED_IF_STATEMENT, ifIdx, "missing condition");
                     return nullptr;
                 }
                 OperationNodePtr condition = parseUnary();
@@ -3429,7 +3429,7 @@ struct LogicBlock::Parser {
                     return nullptr;
                 if (!is(Token::THEN)) {
                     error(ErrorInfos::ErrorType::MALFORMED_IF_STATEMENT, atEnd() ? ifIdx : i,
-                        " missing 'then' (put compound conditions in parentheses)");
+                        "missing 'then'");
                     return nullptr;
                 }
                 i++;
@@ -3450,7 +3450,7 @@ struct LogicBlock::Parser {
             }
             case Token::THEN:
             case Token::ELSE:
-                error(ErrorInfos::ErrorType::MALFORMED_IF_STATEMENT, i, " '" + token.value + "' without 'if'");
+                error(ErrorInfos::ErrorType::MALFORMED_IF_STATEMENT, i, "'" + token.value + "' without 'if'");
                 return nullptr;
             case Token::PARENS_CLOSE:
                 error(ErrorInfos::ErrorType::UNMATCHED_PARENS, i, "unexpected ')'");
@@ -3461,7 +3461,7 @@ struct LogicBlock::Parser {
                 return makeNode(idx);
             }
             default:
-                error(ErrorInfos::ErrorType::SYNTAX_ERROR, i, "operator '" + token.value + "' is missing its left operand");
+                error(ErrorInfos::ErrorType::SYNTAX_ERROR, i, "missing operand before '" + token.value + "'");
                 return nullptr;
         }
     }
@@ -3936,7 +3936,7 @@ std::optional<LogicBlock::Assignment> LogicBlock::Assignment::parse(std::string_
         op = "=";
         i += 1;
     } else {
-        return fail(i, i, "expected =, +=, -=, *=, /=, ++ or -- after the flag name");
+        return fail(i, i, "expected an assignment operator");
     }
 
     std::string_view rest = std::string_view(src).substr(i);
@@ -3953,7 +3953,7 @@ std::optional<LogicBlock::Assignment> LogicBlock::Assignment::parse(std::string_
     std::string expression;
     if (op == "++" || op == "--") {
         if (!value.empty())
-            return fail(i, n, "'" + op + "' doesn't take a value");
+            return fail(i, n, "'" + op + "' takes no value");
         expression = reference + (op == "++" ? " + 1" : " - 1");
     } else {
         if (value.empty())
@@ -4372,13 +4372,13 @@ void ErrorInfos::printError() const
             errorMsg += "Invalid argument: " + extra;
             break;
         case ErrorType::MALFORMED_IF_STATEMENT:
-            errorMsg += "Malformed if statement:" + extra;
+            errorMsg += withExtra("Malformed if");
             break;
         case ErrorType::FUNCTION_CALL_ERROR_COUNT:
-            errorMsg += "Wrong number of arguments in function call. " + extra;
+            errorMsg += withExtra("Wrong argument count");
             break;
         case ErrorType::FUNCTION_CALL_ERROR_TYPE:
-            errorMsg += "Wrong argument type in function call. " + extra;
+            errorMsg += withExtra("Wrong argument type");
             break;
         case ErrorType::INVALID_ASSIGNMENT:
             errorMsg += withExtra("Invalid assignment");
@@ -4689,7 +4689,7 @@ inline FlagData* LogicBytecode::cachedFlag(const FlagEntry& entry) const
 LogicBlock::Value LogicBytecode::evaluate() const
 {
     if (program.empty()) {
-        reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, 0, 0, "evaluating bytecode that wasn't built");
+        reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, 0, 0, "bytecode not built");
         return Value();
     }
 
@@ -4944,8 +4944,8 @@ LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
                 counts += std::to_string(it->second[i].getArgCount());
             }
             reportError(ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT, columnStart, columnEnd,
-                "In function " + entry.name + ", expected " + counts + " arguments, got " +
-                std::to_string(entry.argumentCount) + ".");
+                entry.name + " expects " + counts + ", got " +
+                std::to_string(entry.argumentCount));
         }
         return Value(0);
     }
