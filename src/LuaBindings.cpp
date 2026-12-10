@@ -826,6 +826,10 @@ void VulpineLuaBindings::Utils(sol::state &lua)
     {
         return Flags::flag(flagName)->as_string();
     };
+    lua["getFlagVec3"] = [&](std::string flagName)
+    {
+        return Flags::flag(flagName)->as_vec3();
+    };
     // VBIND_CLASS_END
     #undef CURRENT_CLASS_BINDING
 }

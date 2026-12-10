@@ -2798,6 +2798,56 @@ LogicBlock::AccessNode::AccessNode(const std::string & value)
         }
     }
 
+    VulpineBind<FlagOperator>::Node* inTypes[FlagData::NONE] = 
+    {
+        &VulpineBind<FlagOperator>::structures["int"],
+        &VulpineBind<FlagOperator>::structures["float"],
+        &VulpineBind<FlagOperator>::structures[type_name<Value::SharedString>()],
+        &VulpineBind<FlagOperator>::structures["bool"],
+        &VulpineBind<FlagOperator>::structures[type_name<vec2>()],
+        &VulpineBind<FlagOperator>::structures[type_name<vec3>()],
+        &VulpineBind<FlagOperator>::structures[type_name<vec4>()],
+        &VulpineBind<FlagOperator>::structures[type_name<quat>()],
+        &VulpineBind<FlagOperator>::structures[type_name<EntityRef>()]
+    };
+
+    bool atLeastOneGood = false;
+
+    for(int in = 0; in < FlagData::NONE; in++)
+    {
+        for(auto &t : accessTokens)
+        {
+            
+            if(accessPaths[in].empty() and inTypes[in]->branches.contains(t))
+            {
+                accessPaths[in].push_back(&inTypes[in]->branches[t]);
+            }
+
+            else
+
+            if(!accessPaths[in].empty() and accessPaths[in].back()->type->branches.contains(t))
+            {
+                accessPaths[in].push_back(&accessPaths[in].back()->type->branches[t]);
+            }
+
+            else
+            {
+                accessPaths[in].clear();
+
+                // ERROR_MESSAGE(PRINTVAR(t), PRINTVAR(value), PRINTVAR(accessTokens.front()))
+
+                break;
+            }
+        }
+
+        atLeastOneGood |= accessPaths[in].size();
+    }
+
+    if(!atLeastOneGood)
+    {
+        reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, 0, 0, "no valid structure access could be resolved using '" + value  + "'");
+    }
+
     nodeType = ACCESS;
     expectedChildren = 1;
 }
@@ -2808,7 +2858,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
 
     // Keep all iterator loaded in memory when evaluating access (prevent memory crashes due to virtual members)
     // Allocated to a big number like 32 to avoid excessive re-allocation
-    static std::vector<VulpineBind<FlagOperator>::Iterator> iterators; 
+    thread_local static std::vector<VulpineBind<FlagOperator>::Iterator> iterators; 
 
 
     const int size = accessTokens.size()+1;
@@ -2833,29 +2883,54 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
             /*
                 something something unsuported type for first tokken something
             */
-            ERROR_MESSAGE()
+            reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, 0, 0, "access on invalid type");
         return Value();
     }
     
     /*
         Browsing trough the structure hierarchy, one tokken at a time
-    */
-    for(int i = 1; i < size; i++)
-    {
-        iterators[i] = iterators[i-1].branch(accessTokens[i-1].c_str());
-
-        if(!iterators[i])
+        for(int i = 1; i < size; i++)
         {
-            /*
-                something something invalid access tokken at position i
-            */
+            iterators[i] = iterators[i-1].branch(accessTokens[i-1].c_str());
+            
+            if(!iterators[i])
+            {
+                // something something invalid access tokken at position i
+                ERROR_MESSAGE()
+                
+                return Value();
+            }
+        }
+    */
 
-            ERROR_MESSAGE()
+    /*
+        Browsing trough the structure hierarchy with precomputed branching
+    */
+    if(accessPaths[base.type].empty())
+    {
+        // something something invalid branching operator for type base.type
+        return Value();
+    }
+    else
+    {
+        for(int i = 1; i < size; i++)
+        {
+            auto branch = accessPaths[base.type][i-1];
+            iterators[i] = branch->toChild(iterators[i-1].getData());
+            iterators[i].setNode(branch->type);
 
-            return Value();
+            if(!i)
+            {
+                reportError(
+                    ErrorInfos::ErrorType::UNKNOWN_ACCESS, 0, 0, 
+                    "unknown member '" + accessTokens[i]  + "' for type '" + std::string(branch->type->name) + "'"
+                );
+                return Value();
+            }
         }
     }
-
+    
+        
     auto &last = iterators.back();
 
     /*
@@ -2876,8 +2951,10 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
             /*
                 something something unsuported type for final tokken something
             */
-
-            ERROR_MESSAGE()
+            reportError(
+                    ErrorInfos::ErrorType::UNKNOWN_FLAG, 0, 0, 
+                    "last member '" + accessTokens.back() + "' is not a flag compliant type (type = " + std::string(last->name) + "'"
+                );
         break;
     }
 
@@ -4291,6 +4368,9 @@ void ErrorInfos::printError() const
             break;
         case ErrorType::RECURSION_LIMIT:
             errorMsg += withExtra("Recursion too deep");
+            break;
+        case ErrorType::UNKNOWN_ACCESS : 
+            errorMsg += withExtra("Unknown Member Access");
             break;
         default:
             errorMsg += "Unknown error";
