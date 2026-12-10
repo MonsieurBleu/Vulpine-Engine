@@ -58,7 +58,11 @@ struct VulpineBind
             Iterator(std::shared_ptr<char []> buffer) : buffer(buffer), data((void *)buffer.get()){};
 
             template<typename  T>
-            Iterator(T *data) : data((void*)data), node(&structures[type_name<T>()]){};
+            Iterator(T *data) : data((void*)data)
+            {
+                auto elem = structures.find(type_name<T>());
+                node = elem == structures.end() ? nullptr : &elem->second;
+            };
 
             void *getData()
             {
@@ -83,7 +87,7 @@ struct VulpineBind
 
                 if(elem == node->branches.end())
                 {
-                    ERROR_MESSAGE("VulpineBind critical error : Can't find branch '", name, "' for type '", node->name.data(), "'!")
+                    ERROR_MESSAGE("VulpineBind critical error : Can't find branch '", name, "' for type '", std::string(node->name), "'!")
                     return Iterator();
                 }
 

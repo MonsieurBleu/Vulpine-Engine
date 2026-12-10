@@ -3091,7 +3091,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
             char w = str[i];
             if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
                 break;
-            if (w == '.' && !numeric)
+            if (w == '.' && (!numeric || (i + 1 < n && (std::isalpha((unsigned char)str[i + 1]) || str[i + 1] == '_'))))
                 break;
             if (w == '$' && i + 1 < n && str[i + 1] == '{')
                 break;

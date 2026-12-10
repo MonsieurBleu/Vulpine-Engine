@@ -18,6 +18,7 @@
 #include <vector>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <nlohmann/json_fwd.hpp>
 
 #include <User/StructureBinding.hpp>
 
@@ -1537,6 +1538,8 @@ public:
     static const Function* findFunction(const std::string& name, size_t argCount);
 
     static void registerAllFunctions();
+
+    static void dumpDeclarations(nlohmann::json& out);
 
     static FlagDataPtr evaluate(std::string_view expression);
 
