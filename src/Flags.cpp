@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <mutex>
+#include <unordered_set>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -183,6 +184,34 @@ float StrTemplateFlag::raw_float()
     }
 }
 
+namespace {
+
+struct MissingFlag : FlagData {
+    MissingFlag()
+        : FlagData(NONE)
+    {
+    }
+    int raw_int() override { return 0; }
+    float raw_float() override { return 0.0f; }
+    std::string raw_string() override { return std::string(); }
+    bool raw_bool() override { return false; }
+};
+
+struct MissingFlagName {
+    const Flag* slot = nullptr;
+    std::string name;
+};
+
+thread_local MissingFlagName lastMissingFlag;
+
+[[gnu::noinline, gnu::cold]] void noteMissingFlag(const std::string& name, const Flag& slot)
+{
+    lastMissingFlag.slot = &slot;
+    lastMissingFlag.name = name;
+}
+
+}
+
 Flag& Flags::getFlag(const std::string& name) {
     // auto it = .find(name);
     // if (it != .end()) {
@@ -192,11 +221,54 @@ Flag& Flags::getFlag(const std::string& name) {
     // [name] = Flag();
     // return [name];
 
-    return Loader<Flag>::get(name, true);
+    Flag& slot = Loader<Flag>::get(name, true);
+    if (!slot.flag)
+        noteMissingFlag(name, slot);
+    return slot;
+}
+
+FlagData* Flags::tryFlag(const std::string& name)
+{
+    Flag* slot = Loader<Flag>::getIfExist(name);
+    if (!slot && Loader<Flag>::loadingInfos.find(name) != Loader<Flag>::loadingInfos.end())
+        slot = &Loader<Flag>::get(name, true);
+    return slot ? slot->flag.get() : nullptr;
+}
+
+FlagData* Flag::missing() const
+{
+    static MissingFlag sentinel;
+    std::string key;
+    std::string name;
+    if (lastMissingFlag.slot == this) {
+        name = std::move(lastMissingFlag.name);
+        key = name;
+    } else {
+        key = "@" + std::to_string(reinterpret_cast<uintptr_t>(this));
+    }
+    lastMissingFlag.slot = nullptr;
+
+    static std::mutex mutex;
+    static std::unordered_set<std::string> warned;
+    bool first;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        first = warned.insert(key).second;
+    }
+    if (first) {
+        if (name.empty())
+            WARNING_MESSAGE("Using a flag that has no value: reads return the type's default and writes through -> are ignored")
+        else
+            WARNING_MESSAGE("Flag \"" + name + "\" doesn't exist: reads return the type's default and writes through -> are ignored")
+    }
+    return &sentinel;
 }
 
 Flag& Flags::getFlagLocal(const std::string& name) {
-    return flags[name];
+    Flag& slot = flags[name];
+    if (!slot.flag)
+        noteMissingFlag(name, slot);
+    return slot;
 }
 
 FlagData& FlagData::operator=(int v)
@@ -2334,6 +2406,8 @@ vec2 FlagData::as_vec2()
 {
     if (type == VEC2 && !isComputed() && !isHooked())
         return static_cast<Vec2Flag*>(this)->value;
+    if (type == NONE)
+        return vec2(0.0f);
     return readFlagAs<vec2>(*this);
 }
 
@@ -2341,6 +2415,8 @@ vec3 FlagData::as_vec3()
 {
     if (type == VEC3 && !isComputed() && !isHooked())
         return static_cast<Vec3Flag*>(this)->value;
+    if (type == NONE)
+        return vec3(0.0f);
     return readFlagAs<vec3>(*this);
 }
 
@@ -2348,6 +2424,8 @@ vec4 FlagData::as_vec4()
 {
     if (type == VEC4 && !isComputed() && !isHooked())
         return static_cast<Vec4Flag*>(this)->value;
+    if (type == NONE)
+        return vec4(0.0f);
     return readFlagAs<vec4>(*this);
 }
 
@@ -2355,6 +2433,8 @@ quat FlagData::as_quat()
 {
     if (type == QUAT && !isComputed() && !isHooked())
         return static_cast<QuatFlag*>(this)->value;
+    if (type == NONE)
+        return quat(1.0f, 0.0f, 0.0f, 0.0f);
     return readFlagAs<quat>(*this);
 }
 
@@ -2362,6 +2442,8 @@ EntityRef FlagData::as_entity()
 {
     if (type == ENTITY && !isComputed() && !isHooked())
         return static_cast<EntityFlag*>(this)->get();
+    if (type == NONE)
+        return EntityRef();
     return readFlagAs<EntityRef>(*this);
 }
 
@@ -2808,7 +2890,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
 
     // Keep all iterator loaded in memory when evaluating access (prevent memory crashes due to virtual members)
     // Allocated to a big number like 32 to avoid excessive re-allocation
-    static std::vector<VulpineBind<FlagOperator>::Iterator> iterators; 
+    static thread_local std::vector<VulpineBind<FlagOperator>::Iterator> iterators; 
 
 
     const int size = accessTokens.size()+1;

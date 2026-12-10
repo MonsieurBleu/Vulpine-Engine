@@ -604,13 +604,15 @@ struct Flag {
 
     FlagData& operator*() const
     {
-        return *flag;
+        return flag ? *flag : *missing();
     }
 
     FlagData* operator->() const
     {
-        return flag.get();
+        return flag ? flag.get() : missing();
     }
+
+    bool exists() const { return flag != nullptr; }
 
     operator bool() const
     {
@@ -633,6 +635,8 @@ struct Flag {
     }
 
 private:
+    FlagData* missing() const;
+
     template <typename T>
     Flag& assignValue(FlagData::Type type, const T& v)
     {
@@ -674,6 +678,8 @@ public:
     Flag& getFlagLocal(const std::string& name);
 
     static Flag& flag(const std::string& name) { return getFlag(name); }
+    static FlagData* tryFlag(const std::string& name);
+    static bool exists(const std::string& name) { return tryFlag(name) != nullptr; }
     Flag& flagLocal(const std::string& name) { return getFlagLocal(name); }
 
     static bool addHook(const std::string& name, const std::string& target, const std::string& expression, int priority = HookPriority::Default, const std::string& group = "");
@@ -757,8 +763,7 @@ public:
 
     Flag& operator[](const std::string& name)
     {
-        // return getFlag(name);
-        return this->flags[name];
+        return getFlagLocal(name);
     }
 };
 
