@@ -257,9 +257,9 @@ FlagData* Flag::missing() const
     }
     if (first) {
         if (name.empty())
-            WARNING_MESSAGE("Using a flag that has no value: reads return the type's default and writes through -> are ignored")
+            WARNING_MESSAGE("Using a flag that has no value")
         else
-            WARNING_MESSAGE("Flag \"" + name + "\" doesn't exist: reads return the type's default and writes through -> are ignored")
+            WARNING_MESSAGE("Flag \"" + name + "\" doesn't exist")
     }
     return &sentinel;
 }
@@ -2890,7 +2890,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
 
     // Keep all iterator loaded in memory when evaluating access (prevent memory crashes due to virtual members)
     // Allocated to a big number like 32 to avoid excessive re-allocation
-    static thread_local std::vector<VulpineBind<FlagOperator>::Iterator> iterators; 
+    static thread_local std::vector<VulpineBind<FlagOperator>::Iterator> iterators;
 
 
     const int size = accessTokens.size()+1;
@@ -2898,29 +2898,40 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
     iterators.resize(size);
     
     /*
-        Initialiasing first itterator
+        Initialiasing first iterator
     */
     switch (base.type)
     {
         case FlagData::INT    : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.i);   break;
         case FlagData::FLOAT  : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.f);   break;
         case FlagData::BOOL   : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.b);   break;
-        case FlagData::STRING : iterators[0] = VulpineBind<FlagOperator>::Iterator((std::string *)base.str);  break;
+        case FlagData::STRING :
+        {
+            static std::string emptyString;
+            iterators[0] = VulpineBind<FlagOperator>::Iterator(base.str ? &base.str->text : &emptyString);
+            break;
+        }
         case FlagData::VEC2   : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.v2);  break;
         case FlagData::VEC3   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec3 *)base.v3);   break;
         case FlagData::VEC4   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec4 *)base.v4);   break;
         case FlagData::QUAT   : iterators[0] = VulpineBind<FlagOperator>::Iterator((quat *)base.q);    break;
-        case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator((Entity *)base.e);    break;
+        case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator(base.e ? base.e->get() : (Entity *)nullptr);    break;
         default: 
             /*
-                something something unsuported type for first tokken something
+                something something unsuported type for first token something
             */
             ERROR_MESSAGE()
         return Value();
     }
+
+    if(!iterators[0])
+    {
+        ERROR_MESSAGE()
+        return Value();
+    }
     
     /*
-        Browsing trough the structure hierarchy, one tokken at a time
+        Browsing trough the structure hierarchy, one token at a time
     */
     for(int i = 1; i < size; i++)
     {
@@ -2929,7 +2940,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
         if(!iterators[i])
         {
             /*
-                something something invalid access tokken at position i
+                something something invalid access token at position i
             */
 
             ERROR_MESSAGE()
@@ -2953,10 +2964,10 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
         case FlagData::VEC3   : return Value(*(vec3 *)last.getData());
         case FlagData::VEC4   : return Value(*(vec4 *)last.getData());
         case FlagData::QUAT   : return Value(*(quat *)last.getData());
-        case FlagData::ENTITY : return Value((Entity *)last.getData());
+        case FlagData::ENTITY : return Value(*(EntityRef *)last.getData());
         default: 
             /*
-                something something unsuported type for final tokken something
+                something something unsuported type for final token something
             */
 
             ERROR_MESSAGE()
@@ -3035,6 +3046,9 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 continue;
             }
             case '.':{
+                if (std::isdigit((unsigned char)next))
+                    break;
+
                 size_t start = i;
 
                 while (i < n) {
@@ -3071,10 +3085,13 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         }
 
         size_t start = i;
+        const bool numeric = std::isdigit((unsigned char)c) || c == '.';
         // bool containsMemberAccess = false;
         while (i < n) {
             char w = str[i];
-            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~.", w))
+            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
+                break;
+            if (w == '.' && !numeric)
                 break;
             if (w == '$' && i + 1 < n && str[i + 1] == '{')
                 break;
@@ -3292,7 +3309,6 @@ struct LogicBlock::Parser {
             case Token::SUBTRACT: return 5;
             case Token::MULTIPLY:
             case Token::DIVIDE: return 6;
-            case Token::ACCESS_MEMBER: return 7;
             default: return -1;
         }
     }
@@ -3316,28 +3332,16 @@ struct LogicBlock::Parser {
             if (p < minPrecedence)
                 break;
 
-            if(tokens[i].type == Token::ACCESS_MEMBER)
-            {
-                OperationNodePtr node = makeNode(i);
-                if (!node)
-                    return nullptr;
-                node->addChild(lhs);
-                lhs = node;
-                i++;
-            }
-            else
-            {
-                size_t opIdx = i++;
-                OperationNodePtr rhs = parseExpression(p + 1);
-                if (!rhs)
-                    return nullptr;
-                OperationNodePtr node = makeNode(opIdx);
-                if (!node)
-                    return nullptr;
-                node->addChild(lhs);
-                node->addChild(rhs);
-                lhs = node;
-            }
+            size_t opIdx = i++;
+            OperationNodePtr rhs = parseExpression(p + 1);
+            if (!rhs)
+                return nullptr;
+            OperationNodePtr node = makeNode(opIdx);
+            if (!node)
+                return nullptr;
+            node->addChild(lhs);
+            node->addChild(rhs);
+            lhs = node;
         }
         return lhs;
     }
@@ -3382,7 +3386,15 @@ struct LogicBlock::Parser {
         //     return node;
         // }
 
-        return parsePrimary();
+        OperationNodePtr node = parsePrimary();
+        while (node && is(Token::ACCESS_MEMBER)) {
+            OperationNodePtr access = makeNode(i++);
+            if (!access)
+                return nullptr;
+            access->addChild(node);
+            node = access;
+        }
+        return node;
     }
 
     OperationNodePtr parsePrimary()
