@@ -47,7 +47,9 @@ struct VulpineBind
         template<typename Base> friend struct Binder;
 
         protected:
-            std::shared_ptr<char []> buffer;
+            // std::shared_ptr<char []> buffer;
+            bool usingBuffer = false;
+            unsigned char buffer[16];
             void *data = nullptr;
             Node *node = nullptr;
 
@@ -55,7 +57,8 @@ struct VulpineBind
 
             Iterator(){};
             Iterator(void *data) : data(data){};
-            Iterator(std::shared_ptr<char []> buffer) : buffer(buffer), data((void *)buffer.get()){};
+            Iterator(bool usingBuffer) : usingBuffer(usingBuffer), data(usingBuffer ? buffer : nullptr){};
+            // Iterator(std::shared_ptr<char []> buffer) : buffer(buffer), data((void *)buffer.get()){};
 
             template<typename  T>
             Iterator(T *data) : data((void*)data)
@@ -66,7 +69,7 @@ struct VulpineBind
 
             void *getData()
             {
-                return buffer ? buffer.get() : data;
+                return usingBuffer ? buffer : data;
             };
 
             const Node *getNode() const
@@ -74,11 +77,13 @@ struct VulpineBind
                 return node;
             }
 
+            void setNode(Node *n){node = n;};
+
             const Node *operator->(){return node;};
 
             operator bool()
             {
-                return node != nullptr and (buffer ? buffer.get() : data) != nullptr;
+                return node != nullptr and (usingBuffer ? buffer : data) != nullptr;
             };
 
             Iterator branch(const char *name) const
@@ -128,17 +133,31 @@ struct VulpineBind
             return *this;
         };
 
+        template<typename T>
+        Binder<Base> & member(const char *name, std::function<T*(Base*)> f)
+        {
+            auto &b = node.branches[name];
+            b.type = &structures[type_name<T>()];
+            b.toChild = [f](void* obj)
+            {
+                return (void *)f((Base*)obj);
+            };
+
+            return *this;
+        };
+
+
         template<typename  T>
         Binder<Base> & virtualMember(const char *name, std::function<T(Base *)> f)
         {
+            static_assert(sizeof(T) <= 16);
             auto &b = node.branches[name];
             b.type = &structures[type_name<T>()],
             b.toChild = [f](void* obj)
             {
-                auto b = std::shared_ptr<char[]>(new char[sizeof(T)]);
-                *((T*)b.get()) = f((Base *)obj);
-
-                return Iterator(b);
+                Iterator i(true);
+                *((T*)i.getData()) = f((Base *)obj);
+                return i;
             };
 
             return *this;

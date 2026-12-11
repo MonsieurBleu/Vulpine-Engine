@@ -2880,6 +2880,56 @@ LogicBlock::AccessNode::AccessNode(const std::string & value)
         }
     }
 
+    VulpineBind<FlagOperator>::Node* inTypes[FlagData::NONE] = 
+    {
+        &VulpineBind<FlagOperator>::structures["int"],
+        &VulpineBind<FlagOperator>::structures["float"],
+        &VulpineBind<FlagOperator>::structures[type_name<Value::SharedString>()],
+        &VulpineBind<FlagOperator>::structures["bool"],
+        &VulpineBind<FlagOperator>::structures[type_name<vec2>()],
+        &VulpineBind<FlagOperator>::structures[type_name<vec3>()],
+        &VulpineBind<FlagOperator>::structures[type_name<vec4>()],
+        &VulpineBind<FlagOperator>::structures[type_name<quat>()],
+        &VulpineBind<FlagOperator>::structures[type_name<EntityRef>()]
+    };
+
+    bool atLeastOneGood = false;
+
+    for(int in = 0; in < FlagData::NONE; in++)
+    {
+        for(auto &t : accessTokens)
+        {
+            
+            if(accessPaths[in].empty() and inTypes[in]->branches.contains(t))
+            {
+                accessPaths[in].push_back(&inTypes[in]->branches[t]);
+            }
+
+            else
+
+            if(!accessPaths[in].empty() and accessPaths[in].back()->type->branches.contains(t))
+            {
+                accessPaths[in].push_back(&accessPaths[in].back()->type->branches[t]);
+            }
+
+            else
+            {
+                accessPaths[in].clear();
+
+                // ERROR_MESSAGE(PRINTVAR(t), PRINTVAR(value), PRINTVAR(accessTokens.front()))
+
+                break;
+            }
+        }
+
+        atLeastOneGood |= accessPaths[in].size();
+    }
+
+    if(!atLeastOneGood)
+    {
+        reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, 0, 0, "no valid structure access could be resolved using '" + value  + "'");
+    }
+
     nodeType = ACCESS;
     expectedChildren = 1;
 }
@@ -2920,7 +2970,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
             /*
                 something something unsuported type for first token something
             */
-            ERROR_MESSAGE()
+            reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, 0, 0, "access on invalid type");
         return Value();
     }
 
@@ -2931,24 +2981,49 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
     }
     
     /*
-        Browsing trough the structure hierarchy, one token at a time
-    */
-    for(int i = 1; i < size; i++)
-    {
-        iterators[i] = iterators[i-1].branch(accessTokens[i-1].c_str());
-
-        if(!iterators[i])
+        Browsing trough the structure hierarchy, one tokken at a time
+        for(int i = 1; i < size; i++)
         {
-            /*
-                something something invalid access token at position i
-            */
+            iterators[i] = iterators[i-1].branch(accessTokens[i-1].c_str());
+            
+            if(!iterators[i])
+            {
+                // something something invalid access tokken at position i
+                ERROR_MESSAGE()
+                
+                return Value();
+            }
+        }
+    */
 
-            ERROR_MESSAGE()
+    /*
+        Browsing trough the structure hierarchy with precomputed branching
+    */
+    if(accessPaths[base.type].empty())
+    {
+        // something something invalid branching operator for type base.type
+        return Value();
+    }
+    else
+    {
+        for(int i = 1; i < size; i++)
+        {
+            auto branch = accessPaths[base.type][i-1];
+            iterators[i] = branch->toChild(iterators[i-1].getData());
+            iterators[i].setNode(branch->type);
 
-            return Value();
+            if(!i)
+            {
+                reportError(
+                    ErrorInfos::ErrorType::UNKNOWN_ACCESS, 0, 0, 
+                    "unknown member '" + accessTokens[i]  + "' for type '" + std::string(branch->type->name) + "'"
+                );
+                return Value();
+            }
         }
     }
-
+    
+        
     auto &last = iterators.back();
 
     /*
@@ -2969,8 +3044,10 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
             /*
                 something something unsuported type for final token something
             */
-
-            ERROR_MESSAGE()
+            reportError(
+                    ErrorInfos::ErrorType::UNKNOWN_FLAG, 0, 0, 
+                    "last member '" + accessTokens.back() + "' is not a flag compliant type (type = " + std::string(last->name) + "'"
+                );
         break;
     }
 
@@ -2992,6 +3069,16 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         return false;
     };
 
+    auto afterOperand = [&] {
+        if (tokens.empty())
+            return false;
+        auto t = tokens.back().type;
+        return t == Token::FLAG || t == Token::FUNCTION || t == Token::PARENS_CLOSE || t == Token::ACCESS_MEMBER;
+    };
+    auto unspaced = [&](size_t start, size_t end) {
+        return (start > 0 && !std::isspace((unsigned char)str[start - 1])) || (end + 1 < n && !std::isspace((unsigned char)str[end + 1]));
+    };
+
     while (i < n) {
         char c = str[i];
         char next = (i + 1 < n) ? str[i + 1] : '\0';
@@ -2999,6 +3086,12 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         if (std::isspace((unsigned char)c)) {
             i++;
             continue;
+        }
+
+        if (std::strchr("+-*/<>", c) || (next == '=' && (c == '!' || c == '=')) || (next == c && (c == '&' || c == '|'))) {
+            size_t len = (next == '=' && std::strchr("!=<>", c)) || next == c && (c == '&' || c == '|') ? 2 : 1;
+            if ((c != '-' || afterOperand()) && unspaced(i, i + len - 1))
+                return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i + len - 1, "missing spaces around '" + std::string(str.substr(i, len)) + "'");
         }
 
         switch (c) {
@@ -3089,6 +3182,10 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         // bool containsMemberAccess = false;
         while (i < n) {
             char w = str[i];
+            if (w == '-' && !numeric && i + 2 < n && str[i + 1] == '-' && isIdentifierChar(str[i + 2])) {
+                i += 3;
+                continue;
+            }
             if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
                 break;
             if (w == '.' && (!numeric || (i + 1 < n && (std::isalpha((unsigned char)str[i + 1]) || str[i + 1] == '_'))))
@@ -3915,8 +4012,13 @@ std::optional<LogicBlock::Assignment> LogicBlock::Assignment::parse(std::string_
         name = src.substr(2, close - 2);
         i = close + 1;
     } else {
-        while (i < n && !std::isspace((unsigned char)src[i]) && !std::strchr("+-*/=", src[i]))
+        while (i < n && !std::isspace((unsigned char)src[i])) {
+            if (src.compare(i, 2, "--") == 0 && i > 0 && i + 2 < n && isIdentifierChar(src[i + 2]))
+                i += 2;
+            else if (std::strchr("+-*/=", src[i]))
+                break;
             i++;
+        }
         name = src.substr(0, i);
     }
     if (std::string_view(trimView(name)).empty())
@@ -4385,6 +4487,9 @@ void ErrorInfos::printError() const
             break;
         case ErrorType::RECURSION_LIMIT:
             errorMsg += withExtra("Recursion too deep");
+            break;
+        case ErrorType::UNKNOWN_ACCESS : 
+            errorMsg += withExtra("Unknown Member Access");
             break;
         default:
             errorMsg += "Unknown error";

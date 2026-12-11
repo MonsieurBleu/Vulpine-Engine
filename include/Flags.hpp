@@ -46,7 +46,8 @@ extern thread_local
             FUNCTION_CALL_ERROR_COUNT,
             FUNCTION_CALL_ERROR_TYPE,
             INVALID_ASSIGNMENT,
-            RECURSION_LIMIT
+            RECURSION_LIMIT,
+            UNKNOWN_ACCESS
         } errorType;
 
         std::string* fileName;
@@ -1308,6 +1309,8 @@ private:
     struct AccessNode : OperationNode {
 
         std::vector<std::string> accessTokens; 
+
+        std::vector<VulpineBind<FlagOperator>::Branching *> accessPaths[FlagData::NONE];
 
         AccessNode(const std::string & value);
 
