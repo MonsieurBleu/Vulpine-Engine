@@ -9,6 +9,9 @@
 #include <functional>
 
 #include <memory>
+#include <new>
+#include <cstring>
+#include <type_traits>
 
 template<auto Member>
 constexpr std::string_view memberName() {
@@ -49,13 +52,57 @@ struct VulpineBind
         protected:
             // std::shared_ptr<char []> buffer;
             bool usingBuffer = false;
-            unsigned char buffer[16];
+            alignas(16) unsigned char buffer[16];
             void *data = nullptr;
             Node *node = nullptr;
+            void (*copyBuffer)(void *, const void *) = nullptr;
+            void (*destroyBuffer)(void *) = nullptr;
+
+            void assign(const Iterator &o)
+            {
+                usingBuffer = o.usingBuffer;
+                node = o.node;
+                copyBuffer = o.copyBuffer;
+                destroyBuffer = o.destroyBuffer;
+                data = usingBuffer ? buffer : o.data;
+                if(copyBuffer)
+                    copyBuffer(buffer, o.buffer);
+                else if(usingBuffer)
+                    std::memcpy(buffer, o.buffer, sizeof(buffer));
+            }
+
+            void release()
+            {
+                if(destroyBuffer)
+                    destroyBuffer(buffer);
+                destroyBuffer = nullptr;
+                copyBuffer = nullptr;
+            }
 
         public:
 
             Iterator(){};
+            Iterator(const Iterator &o){assign(o);};
+            Iterator &operator=(const Iterator &o)
+            {
+                if(this != &o)
+                {
+                    release();
+                    assign(o);
+                }
+                return *this;
+            };
+            ~Iterator(){release();};
+
+            template<typename T>
+            void manageBuffer()
+            {
+                if constexpr (!std::is_trivially_copyable_v<T>)
+                {
+                    copyBuffer = [](void *dst, const void *src){new (dst) T(*(const T *)src);};
+                    destroyBuffer = [](void *p){((T *)p)->~T();};
+                }
+            }
             Iterator(void *data) : data(data){};
             Iterator(bool usingBuffer) : usingBuffer(usingBuffer), data(usingBuffer ? buffer : nullptr){};
             // Iterator(std::shared_ptr<char []> buffer) : buffer(buffer), data((void *)buffer.get()){};
@@ -96,7 +143,7 @@ struct VulpineBind
                     return Iterator();
                 }
 
-                Iterator i = elem->second.toChild(data);
+                Iterator i = elem->second.toChild(usingBuffer ? (void *)buffer : data);
                 i.node = elem->second.type;
 
                 return i;
@@ -156,7 +203,8 @@ struct VulpineBind
             b.toChild = [f](void* obj)
             {
                 Iterator i(true);
-                *((T*)i.getData()) = f((Base *)obj);
+                new (i.getData()) T(f((Base *)obj));
+                i.template manageBuffer<T>();
                 return i;
             };
 
