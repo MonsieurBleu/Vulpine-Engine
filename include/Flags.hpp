@@ -1312,7 +1312,15 @@ private:
 
         std::vector<VulpineBind<FlagOperator>::Branching *> accessPaths[FlagData::NONE];
 
-        AccessNode(const std::string & value);
+        size_t column = 0;
+        bool resolved = false;
+        std::vector<size_t> tokenColumns;
+        size_t failToken[FlagData::NONE] = {};
+        std::string failOwner[FlagData::NONE];
+
+        size_t accessLength() const { return tokenColumns.empty() ? 1 : tokenColumns.back() + accessTokens.back().size() - column; }
+
+        AccessNode(const std::string & value, size_t column = 0);
 
         Value evaluate() const override;
     };
