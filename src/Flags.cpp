@@ -2976,9 +2976,6 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
         case FlagData::QUAT   : iterators[0] = VulpineBind<FlagOperator>::Iterator((quat *)base.q);    break;
         case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator(base.e ? base.e->get() : (Entity *)nullptr);    break;
         default: 
-            /*
-                something something unsuported type for first token something
-            */
             reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, column, column + accessLength(), std::string("no members on ") + typeName(base.type));
         return Value();
     }
@@ -3051,9 +3048,6 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
         case FlagData::QUAT   : return Value(*(quat *)last.getData());
         case FlagData::ENTITY : return Value(*(EntityRef *)last.getData());
         default: 
-            /*
-                something something unsuported type for final token something
-            */
             reportError(
                     ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns.back(), tokenColumns.back() + accessTokens.back().size(),
                     "'" + accessTokens.back() + "' has unsupported type " + std::string(last->name)
