@@ -2863,9 +2863,6 @@ LogicBlock::Value LogicBlock::ConditionalNode::evaluate() const
     return Value(std::string());
 }
 
-/*
-    Will be changed soon to cache branching pointers instead of access token
-*/
 static std::string nodeTypeName(const VulpineBind<FlagOperator>::Node *node)
 {
     return node->unaryType < FlagData::NONE ? typeName(node->unaryType) : std::string(node->name);

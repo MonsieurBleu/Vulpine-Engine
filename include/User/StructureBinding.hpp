@@ -157,6 +157,7 @@ struct VulpineBind
     struct Binder
     {
         Node &node;
+        Binder() : node(structures[type_name<Base>()]){};
         Binder(const Operator &op) : node(structures[type_name<Base>()] = Node(op, type_name<Base>()))
         {}
 

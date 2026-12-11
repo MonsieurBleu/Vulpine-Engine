@@ -1303,9 +1303,6 @@ private:
         Value evaluate() const override;
     };
 
-    /*
-        Will be changed soon to cache branching pointers instead of access token
-    */
     struct AccessNode : OperationNode {
 
         std::vector<std::string> accessTokens; 
