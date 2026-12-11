@@ -30,8 +30,11 @@ struct VulpineBind
 
     struct Branching
     {
+        enum Kind : uint8_t {DIRECT, POINTER, VIRTUAL};
+
         std::function<Iterator(void*)> toChild;
         Node *type;
+        Kind kind = DIRECT;
     };
 
     static inline std::unordered_map<std::string_view, Node> structures;
@@ -172,6 +175,7 @@ struct VulpineBind
 
             auto &b = node.branches[memberName<T>()];
             b.type = &structures[typeName];
+            b.kind = Branching::DIRECT;
             b.toChild = [](void* obj)
             {
                 return Iterator((void *)&(static_cast<Base*>(obj)->*T));
@@ -185,6 +189,7 @@ struct VulpineBind
         {
             auto &b = node.branches[name];
             b.type = &structures[type_name<T>()];
+            b.kind = Branching::POINTER;
             b.toChild = [f](void* obj)
             {
                 return (void *)f((Base*)obj);
@@ -200,6 +205,7 @@ struct VulpineBind
             static_assert(sizeof(T) <= 16);
             auto &b = node.branches[name];
             b.type = &structures[type_name<T>()],
+            b.kind = Branching::VIRTUAL;
             b.toChild = [f](void* obj)
             {
                 Iterator i(true);

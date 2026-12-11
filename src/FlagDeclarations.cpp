@@ -25,6 +25,15 @@ static std::string bindingTypeName(const VulpineBind<FlagOperator>::Node& node)
     return node.name.empty() ? "any" : std::string(node.name);
 }
 
+static const char* memberKindName(VulpineBind<FlagOperator>::Branching::Kind kind)
+{
+    switch (kind) {
+        case VulpineBind<FlagOperator>::Branching::POINTER: return "pointer";
+        case VulpineBind<FlagOperator>::Branching::VIRTUAL: return "virtual";
+        default: return "direct";
+    }
+}
+
 void LogicBlock::dumpDeclarations(nlohmann::json& out)
 {
     nlohmann::json functionList = nlohmann::json::array();
@@ -48,7 +57,7 @@ void LogicBlock::dumpDeclarations(nlohmann::json& out)
             continue;
         nlohmann::json members = nlohmann::json::object();
         for (const auto& [member, branch] : node.branches)
-            members[std::string(member)] = bindingTypeName(*branch.type);
+            members[std::string(member)] = { { "type", bindingTypeName(*branch.type) }, { "kind", memberKindName(branch.kind) } };
         types[bindingTypeName(node)]["members"] = std::move(members);
     }
     out["types"] = std::move(types);
