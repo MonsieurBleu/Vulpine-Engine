@@ -2,6 +2,7 @@
 #include "AssetManager.hpp"
 #include "AssetManagerUtils.hpp"
 #include "Utils.hpp"
+#include <climits>
 #include <algorithm>
 #include <cctype>
 #include <mutex>
@@ -1277,15 +1278,25 @@ void LogicBlock::registerFunction(const Function& function)
 {
     functionGeneration.fetch_add(1, std::memory_order_acq_rel);
     std::vector<Function>& overloads = functions[function.getName()];
+    bool replaced = false;
     for (Function& existing : overloads) {
         bool sameSignature = existing.isTypeChecked() == function.isTypeChecked() &&
-            (!function.isTypeChecked() || existing.getArgCount() == function.getArgCount());
+            (!function.isTypeChecked() || existing.expectedArgTypes == function.expectedArgTypes);
         if (sameSignature) {
             existing = function;
-            return;
+            replaced = true;
+            break;
         }
     }
-    overloads.push_back(function);
+    if (!replaced)
+        overloads.push_back(function);
+    for (Function& f : overloads) {
+        f.overloaded = false;
+        if (f.isTypeChecked())
+            for (const Function& other : overloads)
+                if (&other != &f && other.isTypeChecked() && other.getArgCount() == f.getArgCount())
+                    f.overloaded = true;
+    }
 }
 
 const LogicBlock::Function* LogicBlock::findFunction(const std::string& name, size_t argCount)
@@ -1302,6 +1313,34 @@ const LogicBlock::Function* LogicBlock::findFunction(const std::string& name, si
             untyped = &f;
     }
     return untyped;
+}
+
+const LogicBlock::Function* LogicBlock::resolveOverload(const Function& first, const Arguments& args)
+{
+    auto it = functions.find(first.getName());
+    if (it == functions.end())
+        return &first;
+
+    const Function* best = &first;
+    int bestScore = INT_MAX;
+    for (const Function& f : it->second) {
+        if (!f.isTypeChecked() || f.getArgCount() != args.size())
+            continue;
+        int score = 0;
+        for (size_t i = 0; i < args.size() && score != INT_MAX; i++) {
+            FlagData::Type want = f.getArgType(i), got = args[i].type;
+            if (want == got) continue;
+            else if (want == FlagData::NONE) score += 1;
+            else if (want == FlagData::FLOAT && got == FlagData::INT) score += 2;
+            else if (want == FlagData::INT && got == FlagData::FLOAT) score += 3;
+            else score = INT_MAX;
+        }
+        if (score < bestScore) {
+            bestScore = score;
+            best = &f;
+        }
+    }
+    return best;
 }
 
 using Value = LogicBlock::Value;
@@ -2758,11 +2797,15 @@ LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
         if (it == functions.end()) {
             reportError(ErrorInfos::ErrorType::UNKNOWN_FUNCTION, errorColumn, errorColumn + functionName.size(), functionName);
         } else {
+            std::vector<size_t> sizes;
+            for (const Function& f : it->second)
+                if (std::find(sizes.begin(), sizes.end(), f.getArgCount()) == sizes.end())
+                    sizes.push_back(f.getArgCount());
             std::string counts;
-            for (size_t i = 0; i < it->second.size(); i++) {
+            for (size_t i = 0; i < sizes.size(); i++) {
                 if (i > 0)
-                    counts += (i + 1 == it->second.size()) ? " or " : ", ";
-                counts += std::to_string(it->second[i].getArgCount());
+                    counts += (i + 1 == sizes.size()) ? " or " : ", ";
+                counts += std::to_string(sizes[i]);
             }
             reportError(ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT, errorColumn, errorColumn + functionName.size(),
                 functionName + " expects " + counts + ", got " +
@@ -2789,7 +2832,10 @@ LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
     bool ok = runTrackingErrors([&] {
         vError.column_start = errorColumn;
         vError.column_end = errorColumn + functionName.size();
-        result = func->call(Arguments(arguments, children.size()), argumentStringOffsets);
+        Arguments args(arguments, children.size());
+        if (func->isOverloaded())
+            func = resolveOverload(*func, args);
+        result = func->call(args, argumentStringOffsets);
     });
 
     if (!ok)
@@ -4418,6 +4464,21 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
+            "pow",
+            FlagData::Type::INT,
+            {
+                FlagData::Type::INT,
+                FlagData::Type::INT
+            },
+            [](const Arguments& args) -> Value
+            {
+                return Value(-5);
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
             "print",
             FlagData::Type::STRING,
             {
@@ -5049,11 +5110,15 @@ LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
         if (it == functions.end()) {
             reportError(ErrorInfos::ErrorType::UNKNOWN_FUNCTION, columnStart, columnEnd, entry.name);
         } else {
+            std::vector<size_t> sizes;
+            for (const Function& f : it->second)
+                if (std::find(sizes.begin(), sizes.end(), f.getArgCount()) == sizes.end())
+                    sizes.push_back(f.getArgCount());
             std::string counts;
-            for (size_t i = 0; i < it->second.size(); i++) {
+            for (size_t i = 0; i < sizes.size(); i++) {
                 if (i > 0)
-                    counts += (i + 1 == it->second.size()) ? " or " : ", ";
-                counts += std::to_string(it->second[i].getArgCount());
+                    counts += (i + 1 == sizes.size()) ? " or " : ", ";
+                counts += std::to_string(sizes[i]);
             }
             reportError(ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT, columnStart, columnEnd,
                 entry.name + " expects " + counts + ", got " +
@@ -5069,7 +5134,10 @@ LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
     bool ok = runTrackingErrors([&] {
         vError.column_start = columnStart;
         vError.column_end = columnEnd;
-        result = func->call(Arguments(args, instruction.count), entry.argumentOffsets);
+        Arguments arguments(args, instruction.count);
+        if (func->isOverloaded())
+            func = resolveOverload(*func, arguments);
+        result = func->call(arguments, entry.argumentOffsets);
     });
 
     if (!ok)

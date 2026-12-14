@@ -994,6 +994,9 @@ public:
         FlagData::Type expectedReturnType = FlagData::Type::NONE;
 
         bool typeChecked = false;
+        bool overloaded = false;
+
+        friend class LogicBlock;
 
     public:
         typedef std::function<Value(const Arguments&)> FuncType;
@@ -1045,6 +1048,7 @@ public:
         }
 
         bool isTypeChecked() const { return typeChecked; }
+        bool isOverloaded() const { return overloaded; }
         size_t getArgCount() const { return expectedArgTypes.size(); }
 
         FlagData::Type getArgType(size_t index) const
@@ -1544,6 +1548,7 @@ public:
 
     static void registerFunction(const Function& function);
     static const Function* findFunction(const std::string& name, size_t argCount);
+    static const Function* resolveOverload(const Function& first, const Arguments& args);
 
     static void registerAllFunctions();
 
