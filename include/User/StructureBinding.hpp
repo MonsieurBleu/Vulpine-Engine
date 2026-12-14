@@ -38,6 +38,12 @@ struct VulpineBind
     };
 
     static inline std::unordered_map<std::string_view, Node> structures;
+    static inline std::unordered_set<std::string> names;
+
+    static std::string_view intern(std::string_view name)
+    {
+        return *names.emplace(name).first;
+    }
     
     struct Node : public Operator
     {
@@ -157,9 +163,11 @@ struct VulpineBind
     struct Binder
     {
         Node &node;
-        Binder() : node(structures[type_name<Base>()]){};
-        Binder(const Operator &op) : node(structures[type_name<Base>()] = Node(op, type_name<Base>()))
-        {}
+        Binder() : node(structures[type_name<Base>()]){node.name = type_name<Base>();};
+        Binder(const Operator &op) : Binder()
+        {
+            static_cast<Operator &>(node) = op;
+        }
 
         template<auto T>
         Binder<Base> & member()
@@ -186,9 +194,9 @@ struct VulpineBind
         };
 
         template<typename T>
-        Binder<Base> & member(const char *name, std::function<T*(Base*)> f)
+        Binder<Base> & member(std::string_view name, std::function<T*(Base*)> f)
         {
-            auto &b = node.branches[name];
+            auto &b = node.branches[intern(name)];
             b.type = &structures[type_name<T>()];
             b.kind = Branching::POINTER;
             b.toChild = [f](void* obj)
@@ -201,10 +209,10 @@ struct VulpineBind
 
 
         template<typename  T>
-        Binder<Base> & virtualMember(const char *name, std::function<T(Base *)> f)
+        Binder<Base> & virtualMember(std::string_view name, std::function<T(Base *)> f)
         {
             static_assert(sizeof(T) <= 16);
-            auto &b = node.branches[name];
+            auto &b = node.branches[intern(name)];
             b.type = &structures[type_name<T>()],
             b.kind = Branching::VIRTUAL;
             b.toChild = [f](void* obj)

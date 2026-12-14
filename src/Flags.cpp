@@ -2974,7 +2974,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
         case FlagData::VEC3   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec3 *)base.v3);   break;
         case FlagData::VEC4   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec4 *)base.v4);   break;
         case FlagData::QUAT   : iterators[0] = VulpineBind<FlagOperator>::Iterator((quat *)base.q);    break;
-        case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator(base.e ? base.e->get() : (Entity *)nullptr);    break;
+        case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator(base.e && *base.e ? (EntityRef *)base.e : (EntityRef *)nullptr);    break;
         default: 
             reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, column, column + accessLength(), std::string("no members on ") + typeName(base.type));
         return Value();
