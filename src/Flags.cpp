@@ -1,6 +1,7 @@
 #include "Flags.hpp"
 #include "AssetManager.hpp"
 #include "AssetManagerUtils.hpp"
+#include "MathsUtils.hpp"
 #include "Utils.hpp"
 #include <algorithm>
 #include <cctype>
@@ -4427,6 +4428,103 @@ void LogicBlock::registerAllFunctions()
             {
                 std::cout << args[0].asString() << std::endl;
                 return Value(std::string());
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "notif",
+            FlagData::Type::VEC3,
+            {
+                FlagData::Type::VEC3
+            },
+            [](const Arguments& args) -> Value
+            {
+                // std::cout << args[0].asString() << std::endl;
+                NOTIF_MESSAGE(args[0].asString())
+                return Value(args[0]);
+            }
+        )
+    );
+
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "smoothstep1",
+            FlagData::Type::FLOAT,
+            {
+                FlagData::Type::FLOAT,
+                FlagData::Type::FLOAT,
+                FlagData::Type::FLOAT
+            },
+            [](const Arguments& args) -> Value
+            {
+                return Value(smoothstep(args[0].asFloat(), args[1].asFloat(), args[2].asFloat()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "smoothstep2",
+            FlagData::Type::VEC2,
+            {
+                FlagData::Type::VEC2,
+                FlagData::Type::VEC2,
+                FlagData::Type::VEC2
+            },
+            [](const Arguments& args) -> Value
+            {
+                return Value(smoothstep(args[0].asVec2(), args[1].asVec2(), args[2].asVec2()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "smoothstep3",
+            FlagData::Type::VEC3,
+            {
+                FlagData::Type::VEC3,
+                FlagData::Type::VEC3,
+                FlagData::Type::VEC3
+            },
+            [](const Arguments& args) -> Value
+            {
+                return Value(smoothstep(args[0].asVec3(), args[1].asVec3(), args[2].asVec3()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "smoothstep4",
+            FlagData::Type::VEC4,
+            {
+                FlagData::Type::VEC4,
+                FlagData::Type::VEC4,
+                FlagData::Type::VEC4
+            },
+            [](const Arguments& args) -> Value
+            {
+                return Value(smoothstep(args[0].asVec4(), args[1].asVec4(), args[2].asVec4()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "linearStep",
+            FlagData::Type::FLOAT,
+            {
+                FlagData::Type::FLOAT,
+                FlagData::Type::FLOAT,
+                FlagData::Type::FLOAT
+            },
+            [](const Arguments& args) -> Value
+            {
+                return Value(linearstep(args[0].asFloat(), args[1].asFloat(), args[2].asFloat()));
             }
         )
     );
