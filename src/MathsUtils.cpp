@@ -8,7 +8,17 @@ float linearstep(float e0, float e1, float x)
     return clamp((x - e0)/(e1 - e0), 0.f, 1.f);
 }
 
+vec2 linearstep(vec2 e0, vec2 e1, vec2 x)
+{
+    return clamp((x - e0)/(e1 - e0), 0.f, 1.f);
+}
+
 vec3 linearstep(vec3 e0, vec3 e1, vec3 x)
+{
+    return clamp((x - e0)/(e1 - e0), 0.f, 1.f);
+}
+
+vec4 linearstep(vec4 e0, vec4 e1, vec4 x)
 {
     return clamp((x - e0)/(e1 - e0), 0.f, 1.f);
 }

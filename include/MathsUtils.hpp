@@ -7,7 +7,9 @@ using namespace glm;
 #include <vector>
 
 float linearstep(float e0, float e1, float x);
+vec2 linearstep(vec2 e0, vec2 e1, vec2 x);
 vec3 linearstep(vec3 e0, vec3 e1, vec3 x);
+vec4 linearstep(vec4 e0, vec4 e1, vec4 x);
 float cubicstep(float edge0, float edge1, float x);
 float invsmoothstep(float edge0, float edge1, float x);
 

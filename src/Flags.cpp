@@ -3152,10 +3152,20 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
             case '-': push(Token::SUBTRACT, "-", i, i); i++; continue;
             case '*': push(Token::MULTIPLY, "*", i, i); i++; continue;
             case '/': push(Token::DIVIDE, "/", i, i); i++; continue;
+            case 'a': 
+                if(next == 'n' and str[min(n-1, i+2)] == 'd')
+                {
+                    push(Token::LOGICAL_AND, "and", i, i + 1); i += 3; continue;
+                }
             case '&':
                 if (next != '&')
                     return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '&'");
-                push(Token::LOGICAL_AND, "&&", i, i + 1); i += 2; continue;
+                push(Token::LOGICAL_AND, "&&", i, i + 2); i += 2; continue;
+            case 'o':
+                if(next == 'r')
+                {
+                    push(Token::LOGICAL_OR, "or", i, i + 1); i += 2; continue;
+                }
             case '|':
                 if (next != '|')
                     return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '|'");
@@ -4512,13 +4522,8 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
-            "smoothstep1",
-            FlagData::Type::FLOAT,
-            {
-                FlagData::Type::FLOAT,
-                FlagData::Type::FLOAT,
-                FlagData::Type::FLOAT
-            },
+            "smoothstep",
+            FlagData::Type::FLOAT, {FlagData::Type::FLOAT, FlagData::Type::FLOAT, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
             {
                 return Value(smoothstep(args[0].asFloat(), args[1].asFloat(), args[2].asFloat()));
@@ -4528,13 +4533,8 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
-            "smoothstep2",
-            FlagData::Type::VEC2,
-            {
-                FlagData::Type::VEC2,
-                FlagData::Type::VEC2,
-                FlagData::Type::VEC2
-            },
+            "smoothstep",
+            FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::VEC2},
             [](const Arguments& args) -> Value
             {
                 return Value(smoothstep(args[0].asVec2(), args[1].asVec2(), args[2].asVec2()));
@@ -4544,13 +4544,8 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
-            "smoothstep3",
-            FlagData::Type::VEC3,
-            {
-                FlagData::Type::VEC3,
-                FlagData::Type::VEC3,
-                FlagData::Type::VEC3
-            },
+            "smoothstep",
+            FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::VEC3},
             [](const Arguments& args) -> Value
             {
                 return Value(smoothstep(args[0].asVec3(), args[1].asVec3(), args[2].asVec3()));
@@ -4560,13 +4555,8 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
-            "smoothstep4",
-            FlagData::Type::VEC4,
-            {
-                FlagData::Type::VEC4,
-                FlagData::Type::VEC4,
-                FlagData::Type::VEC4
-            },
+            "smoothstep",
+            FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::VEC4},
             [](const Arguments& args) -> Value
             {
                 return Value(smoothstep(args[0].asVec4(), args[1].asVec4(), args[2].asVec4()));
@@ -4576,16 +4566,122 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
-            "linearStep",
-            FlagData::Type::FLOAT,
-            {
-                FlagData::Type::FLOAT,
-                FlagData::Type::FLOAT,
-                FlagData::Type::FLOAT
-            },
+            "linearstep",
+            FlagData::Type::FLOAT, {FlagData::Type::FLOAT, FlagData::Type::FLOAT, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
             {
                 return Value(linearstep(args[0].asFloat(), args[1].asFloat(), args[2].asFloat()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "linearstep",
+            FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::VEC2},
+            [](const Arguments& args) -> Value
+            {
+                return Value(linearstep(args[0].asVec2(), args[1].asVec2(), args[2].asVec2()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "linearstep",
+            FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::VEC3},
+            [](const Arguments& args) -> Value
+            {
+                return Value(linearstep(args[0].asVec3(), args[1].asVec3(), args[2].asVec3()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "linearstep",
+            FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::VEC4},
+            [](const Arguments& args) -> Value
+            {
+                return Value(linearstep(args[0].asVec4(), args[1].asVec4(), args[2].asVec4()));
+            }
+        )
+    );
+
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::FLOAT, {FlagData::Type::FLOAT, FlagData::Type::FLOAT, FlagData::Type::FLOAT},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asFloat(), args[1].asFloat(), args[2].asFloat()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::VEC2},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asVec2(), args[1].asVec2(), args[2].asVec2()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::VEC3},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asVec3(), args[1].asVec3(), args[2].asVec3()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::VEC4},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asVec4(), args[1].asVec4(), args[2].asVec4()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::FLOAT},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asVec2(), args[1].asVec2(), args[2].asFloat()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::FLOAT},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asVec3(), args[1].asVec3(), args[2].asFloat()));
+            }
+        )
+    );
+
+    LogicBlock::registerFunction(
+        LogicBlock::Function(
+            "mix",
+            FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::FLOAT},
+            [](const Arguments& args) -> Value
+            {
+                return Value(mix(args[0].asVec4(), args[1].asVec4(), args[2].asFloat()));
             }
         )
     );
