@@ -6,6 +6,7 @@
 #include "Scripting/ScriptInstance.hpp"
 #include "Utils.hpp"
 #include <functional>
+#include <initializer_list>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -47,7 +48,8 @@ extern thread_local
             FUNCTION_CALL_ERROR_TYPE,
             INVALID_ASSIGNMENT,
             RECURSION_LIMIT,
-            UNKNOWN_ACCESS
+            UNKNOWN_ACCESS,
+            AMBIGUOUS_CALL
         } errorType;
 
         std::string* fileName;
@@ -103,6 +105,7 @@ struct ErrorContextScope {
     size_t columnStart;
     size_t columnEnd;
     std::string* messageExtra;
+    void* lazyScope;
 
     ErrorContextScope(const char* content, std::string* fileName = nullptr);
     ~ErrorContextScope();
@@ -110,11 +113,16 @@ struct ErrorContextScope {
     ErrorContextScope& operator=(const ErrorContextScope&) = delete;
 };
 
+void prepareErrorContext();
+
 struct ScriptNameWrapper {
     std::string scriptName;
 };
 
 struct FlagHookList;
+
+std::string floatToString(float f);
+std::string floatToSaveString(float f);
 
 struct FlagData : std::enable_shared_from_this<FlagData> {
     GENERATE_ENUM_FAST_REVERSE(Type,
@@ -317,7 +325,7 @@ struct FloatFlag : FlagData {
 
     int raw_int() override { return static_cast<int>(value); }
     float raw_float() override { return value; }
-    std::string raw_string() override { return std::to_string(value); }
+    std::string raw_string() override { return floatToString(value); }
     bool raw_bool() override { return value != 0.0f; }
 };
 
@@ -329,7 +337,7 @@ struct FloatScriptFlag : ScriptFlag<float> {
 
     float raw_float() override { return get(); }
     int raw_int() override { return static_cast<int>(raw_float()); }
-    std::string raw_string() override { return std::to_string(raw_float()); }
+    std::string raw_string() override { return floatToString(raw_float()); }
     bool raw_bool() override { return raw_float() != 0.0f; }
 };
 
@@ -475,6 +483,32 @@ typedef VectorFlag<vec3, FlagData::VEC3> Vec3Flag;
 typedef VectorFlag<vec4, FlagData::VEC4> Vec4Flag;
 typedef VectorFlag<quat, FlagData::QUAT> QuatFlag;
 
+template <typename T, FlagData::Type TYPE>
+struct VectorScriptFlag : ScriptFlag<T> {
+    VectorScriptFlag(const std::string& scriptName)
+        : ScriptFlag<T>(TYPE, scriptName)
+    {
+    }
+
+    int raw_int() override { return 0; }
+    float raw_float() override { return 0.0f; }
+    std::string raw_string() override
+    {
+        T value = this->get();
+        if constexpr (TYPE == FlagData::QUAT) {
+            float c[4] = { value.w, value.x, value.y, value.z };
+            return formatVector(c, 4);
+        } else
+            return formatVector(&value[0], (int)T::length());
+    }
+    bool raw_bool() override { return false; }
+};
+
+typedef VectorScriptFlag<vec2, FlagData::VEC2> Vec2ScriptFlag;
+typedef VectorScriptFlag<vec3, FlagData::VEC3> Vec3ScriptFlag;
+typedef VectorScriptFlag<vec4, FlagData::VEC4> Vec4ScriptFlag;
+typedef VectorScriptFlag<quat, FlagData::QUAT> QuatScriptFlag;
+
 struct EntityFlag : FlagData {
     EntityFlag(EntityRef v);
     ~EntityFlag() override;
@@ -507,11 +541,7 @@ struct Flag {
 
     Flag(const Flag& other) = default;
 
-    Flag& operator=(const Flag& other)
-    {
-        setData(other.flag);
-        return *this;
-    }
+    Flag& operator=(const Flag& other);
 
     Flag& operator=(FlagDataPtr data)
     {
@@ -780,6 +810,24 @@ struct FlagOperator
 };
 
 struct LogicFlag;
+
+constexpr u16 castBit(FlagData::Type t) { return u16(1u << t); }
+
+struct FlagCasts {
+    static constexpr u16 scalars = castBit(FlagData::INT) | castBit(FlagData::FLOAT) | castBit(FlagData::BOOL) | castBit(FlagData::STRING);
+    static constexpr u16 targets[FlagData::NONE] = {
+        /* INT    */ scalars,
+        /* FLOAT  */ scalars,
+        /* STRING */ scalars,
+        /* BOOL   */ scalars,
+        /* VEC2   */ castBit(FlagData::VEC2) | castBit(FlagData::STRING),
+        /* VEC3   */ castBit(FlagData::VEC3) | castBit(FlagData::STRING),
+        /* VEC4   */ castBit(FlagData::VEC4) | castBit(FlagData::STRING),
+        /* QUAT   */ castBit(FlagData::QUAT) | castBit(FlagData::STRING),
+        /* ENTITY */ castBit(FlagData::ENTITY) | castBit(FlagData::BOOL) | castBit(FlagData::STRING),
+    };
+    static constexpr bool allowed(FlagData::Type from, FlagData::Type to) { return from < FlagData::NONE && to < FlagData::NONE && (targets[from] & castBit(to)); }
+};
 
 class LogicBlock {
 public:
@@ -1066,6 +1114,32 @@ public:
     static constexpr size_t INLINE_ARGUMENTS = 4;
     static constexpr int MAX_LOGIC_FLAG_DEPTH = 64;
 
+    struct ContextKey {
+        const std::string* name = nullptr;
+        bool operator==(const ContextKey&) const = default;
+    };
+    static ContextKey contextKey(std::string_view name);
+    static ContextKey ectxKey();
+
+    class ContextScope {
+    public:
+        explicit ContextScope(EntityRef ectx);
+        ContextScope(std::initializer_list<std::pair<ContextKey, EntityRef>> entries);
+        ContextScope(std::initializer_list<std::pair<std::string_view, EntityRef>> entries);
+        ContextScope(const std::unordered_map<std::string, EntityRef>& entries);
+        ~ContextScope();
+        ContextScope(const ContextScope&) = delete;
+        ContextScope& operator=(const ContextScope&) = delete;
+
+    private:
+        static constexpr size_t INLINE_REFS = 4;
+        EntityRef inlineRefs[INLINE_REFS];
+        std::unique_ptr<EntityRef[]> heapRefs;
+        size_t count = 0;
+        EntityRef* reserve(size_t n);
+        void push(ContextKey key, EntityRef* ref);
+    };
+
     static void invalidateFlagReferences();
 
     class Expression;
@@ -1102,7 +1176,8 @@ private:
             LOGICAL_AND,
             LOGICAL_OR,
             CONDITIONAL,
-            ACCESS
+            ACCESS,
+            CONTEXT
         } nodeType;
 
         std::vector<std::shared_ptr<OperationNode>> children;
@@ -1145,12 +1220,14 @@ private:
 
     struct FlagRefNode : OperationNode {
         std::string name;
+        const std::string* contextName;
         bool silent;
         size_t column;
         size_t columnEnd;
 
         FlagRefNode(const std::string& flagName, bool isSilent, size_t start, size_t end)
             : name(flagName)
+            , contextName(contextKey(flagName).name)
             , silent(isSilent)
             , column(start)
             , columnEnd(end)
@@ -1174,6 +1251,33 @@ private:
         {
             nodeType = VALUE;
             expectedChildren = 0;
+        }
+
+        Value evaluate() const override;
+    };
+
+    struct ContextRefNode : OperationNode {
+        size_t column;
+        size_t columnEnd;
+
+        ContextRefNode(size_t start, size_t end)
+            : column(start)
+            , columnEnd(end)
+        {
+            nodeType = VALUE;
+            expectedChildren = 0;
+        }
+
+        Value evaluate() const override;
+    };
+
+    struct ContextNode : OperationNode {
+        std::vector<const std::string*> keys;
+        std::vector<std::pair<uint32_t, uint32_t>> columns;
+
+        ContextNode()
+        {
+            nodeType = CONTEXT;
         }
 
         Value evaluate() const override;
@@ -1312,6 +1416,7 @@ private:
         std::vector<std::string> accessTokens; 
 
         std::vector<VulpineBind<FlagOperator>::Branching *> accessPaths[FlagData::NONE];
+        VulpineBind<FlagOperator>::Node* baseNodes[FlagData::NONE] = {};
 
         size_t column = 0;
         bool resolved = false;
@@ -1324,6 +1429,7 @@ private:
         AccessNode(const std::string & value, size_t column = 0);
 
         Value evaluate() const override;
+        Value apply(Value& base) const;
     };
 
     class Token {
@@ -1349,7 +1455,8 @@ private:
             IF,
             THEN,
             ELSE,
-            ACCESS_MEMBER
+            ACCESS_MEMBER,
+            CONTEXT
         );
 
         TokenType type;
@@ -1423,6 +1530,11 @@ public:
             GE_CONST           = 0x20,
 
             LOAD_TILDE         = 0x21,
+
+            LOAD_ECTX          = 0x22,
+            CONTEXT_PUSH       = 0x23,
+            CONTEXT_POP        = 0x24,
+            ACCESS             = 0x25,
         };
 
         bool build(const OperationNodePtr& root);
@@ -1448,8 +1560,10 @@ public:
             mutable std::atomic<Flag*> slot { nullptr };
             mutable std::atomic<uint32_t> generation { 0 };
 
-            FlagEntry(std::string n) : name(std::move(n)) {}
-            FlagEntry(const FlagEntry& other) : name(other.name) {}
+            const std::string* contextName;
+
+            FlagEntry(std::string n) : name(std::move(n)), contextName(contextKey(name).name) {}
+            FlagEntry(const FlagEntry& other) : name(other.name), contextName(other.contextName) {}
         };
 
         struct FunctionEntry {
@@ -1511,15 +1625,23 @@ public:
         struct Builder;
 
         size_t maxDepth = 0;
+        bool lone = false;
 
         std::vector<Instruction> program;
         std::vector<std::pair<uint32_t, uint32_t>> columns;
         std::vector<Value> constants;
         std::vector<FlagEntry> flagTable;
         std::vector<FunctionEntry> functionTable;
+        std::vector<const std::string*> contextKeys;
+        std::vector<std::pair<uint32_t, uint32_t>> contextColumns;
+        std::vector<std::shared_ptr<const AccessNode>> accessTable;
 
         FlagData* cachedFlag(const FlagEntry& entry) const;
-        Value readFlag(size_t pc, bool silent) const;
+        Value readFlag(size_t pc, bool silent) const { return readFlag(pc, silent, program[pc].arg); }
+        Value readFlag(size_t pc, bool silent, size_t index) const;
+        Value loadFlag(size_t pc, size_t index) const;
+        Value single() const;
+        Value loadEctx(size_t pc) const;
         Value call(size_t pc, Value* args) const;
     };
 
@@ -1549,6 +1671,10 @@ public:
     static void registerFunction(const Function& function);
     static const Function* findFunction(const std::string& name, size_t argCount);
     static const Function* resolveOverload(const Function& first, const Arguments& args);
+
+    using Casts = FlagCasts;
+
+    static void registerTypecast(const char* name, FlagData::Type to);
 
     static void registerAllFunctions();
 
@@ -1625,3 +1751,5 @@ struct BoolLogicFlag : LogicFlag {
     {
     }
 };
+
+const char* getEntityName(const EntityRef& ent);

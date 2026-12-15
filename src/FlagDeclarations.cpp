@@ -22,7 +22,12 @@ static std::string bindingTypeName(const VulpineBind<FlagOperator>::Node& node)
 {
     if (node.unaryType != FlagData::NONE)
         return declarationTypeName(node.unaryType);
-    return node.name.empty() ? "any" : std::string(node.name);
+    if (!node.name.empty())
+        return std::string(node.name);
+    for (const auto& [key, other] : VulpineBind<FlagOperator>::structures)
+        if (&other == &node && !key.empty())
+            return std::string(key);
+    return "any";
 }
 
 static const char* memberKindName(VulpineBind<FlagOperator>::Branching::Kind kind)
@@ -53,7 +58,7 @@ void LogicBlock::dumpDeclarations(nlohmann::json& out)
 
     nlohmann::json types = nlohmann::json::object();
     for (const auto& [key, node] : VulpineBind<FlagOperator>::structures) {
-        if (node.branches.empty())
+        if (node.branches.empty() && (node.unaryType != FlagData::NONE || bindingTypeName(node) == "any"))
             continue;
         nlohmann::json members = nlohmann::json::object();
         for (const auto& [member, branch] : node.branches)

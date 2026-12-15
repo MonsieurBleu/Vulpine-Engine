@@ -4,7 +4,10 @@
 #include "MathsUtils.hpp"
 #include "Utils.hpp"
 #include <climits>
+#include <array>
+#include <utility>
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <mutex>
 #include <unordered_set>
@@ -140,6 +143,26 @@ FlagDataPtr FlagData::MakeFlagFromScript<bool>(const std::string& scriptName) {
 }
 
 template <>
+FlagDataPtr FlagData::MakeFlagFromScript<vec2>(const std::string& scriptName) {
+    return std::make_shared<Vec2ScriptFlag>(scriptName);
+}
+
+template <>
+FlagDataPtr FlagData::MakeFlagFromScript<vec3>(const std::string& scriptName) {
+    return std::make_shared<Vec3ScriptFlag>(scriptName);
+}
+
+template <>
+FlagDataPtr FlagData::MakeFlagFromScript<vec4>(const std::string& scriptName) {
+    return std::make_shared<Vec4ScriptFlag>(scriptName);
+}
+
+template <>
+FlagDataPtr FlagData::MakeFlagFromScript<quat>(const std::string& scriptName) {
+    return std::make_shared<QuatScriptFlag>(scriptName);
+}
+
+template <>
 FlagDataPtr FlagData::MakeFlagFromLogicBlock<int>(const std::string& logicBlock) {
     return std::make_shared<IntLogicFlag>(logicBlock);
 }
@@ -206,6 +229,43 @@ struct MissingFlagName {
 
 thread_local MissingFlagName lastMissingFlag;
 
+struct RuntimeFlags {
+    std::mutex mutex;
+    std::unordered_map<std::string, Flag> slots;
+};
+
+RuntimeFlags& runtimeFlags()
+{
+    static RuntimeFlags flags;
+    return flags;
+}
+
+Flag* existingSlot(const std::string& name)
+{
+    if (Flag* slot = Loader<Flag>::getIfExist(name))
+        return slot;
+    RuntimeFlags& runtime = runtimeFlags();
+    std::lock_guard<std::mutex> lock(runtime.mutex);
+    auto it = runtime.slots.find(name);
+    return it == runtime.slots.end() ? nullptr : &it->second;
+}
+
+Flag& runtimeSlot(const std::string& name)
+{
+    Flag* slot;
+    bool created;
+    {
+        RuntimeFlags& runtime = runtimeFlags();
+        std::lock_guard<std::mutex> lock(runtime.mutex);
+        auto [it, inserted] = runtime.slots.try_emplace(name);
+        slot = &it->second;
+        created = inserted;
+    }
+    if (created)
+        Flags::attachHooks(name, *slot);
+    return *slot;
+}
+
 [[gnu::noinline, gnu::cold]] void noteMissingFlag(const std::string& name, const Flag& slot)
 {
     lastMissingFlag.slot = &slot;
@@ -223,15 +283,17 @@ Flag& Flags::getFlag(const std::string& name) {
     // [name] = Flag();
     // return [name];
 
-    Flag& slot = Loader<Flag>::get(name, true);
-    if (!slot.flag)
-        noteMissingFlag(name, slot);
-    return slot;
+    Flag* slot = existingSlot(name);
+    if (!slot)
+        slot = Loader<Flag>::loadingInfos.count(name) ? &Loader<Flag>::get(name, true) : &runtimeSlot(name);
+    if (!slot->flag)
+        noteMissingFlag(name, *slot);
+    return *slot;
 }
 
 FlagData* Flags::tryFlag(const std::string& name)
 {
-    Flag* slot = Loader<Flag>::getIfExist(name);
+    Flag* slot = existingSlot(name);
     if (!slot && Loader<Flag>::loadingInfos.find(name) != Loader<Flag>::loadingInfos.end())
         slot = &Loader<Flag>::get(name, true);
     return slot ? slot->flag.get() : nullptr;
@@ -558,6 +620,9 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
                 else if (FlagData::isVectorType(pair.second->type)) {
                     s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + vectorFileText(*pair.second) + "\"";
                 }
+                else if (pair.second->type == FlagData::FLOAT) {
+                    s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + floatToSaveString(pair.second->raw_float()) + "\"";
+                }
                 else {
                     s = pair.second->typeToString() + " \"" + pair.first + "\" \"" + pair.second->raw_string() + "\"";
                 }
@@ -785,6 +850,18 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     case FlagData::BOOL:
                         data.setFlagFromScript<bool>(name, std::string(scriptName));
                         break;
+                    case FlagData::VEC2:
+                        data.setFlagFromScript<vec2>(name, std::string(scriptName));
+                        break;
+                    case FlagData::VEC3:
+                        data.setFlagFromScript<vec3>(name, std::string(scriptName));
+                        break;
+                    case FlagData::VEC4:
+                        data.setFlagFromScript<vec4>(name, std::string(scriptName));
+                        break;
+                    case FlagData::QUAT:
+                        data.setFlagFromScript<quat>(name, std::string(scriptName));
+                        break;
                     default:
                         WARNING_MESSAGE("Unsupported flag type: " + std::string(typeStr));
                         break;
@@ -951,6 +1028,13 @@ FlagDataPtr FlagData::divide(const FlagDataPtr a, const FlagDataPtr b)
     return FlagData::MakeFlag(0);
 }
 
+Flag& Flag::operator=(const Flag& other)
+{
+    if (this != &other)
+        setData(other.flag ? other.flag->clone() : nullptr);
+    return *this;
+}
+
 FlagDataPtr FlagData::clone()
 {
     if (isScripted)
@@ -964,6 +1048,14 @@ FlagDataPtr FlagData::clone()
                 return FlagData::MakeFlagFromScript<std::string>(((ScriptFlagBase*)this)->luaScriptName);
             case BOOL:
                 return FlagData::MakeFlagFromScript<bool>(((ScriptFlagBase*)this)->luaScriptName);
+            case VEC2:
+                return FlagData::MakeFlagFromScript<vec2>(((ScriptFlagBase*)this)->luaScriptName);
+            case VEC3:
+                return FlagData::MakeFlagFromScript<vec3>(((ScriptFlagBase*)this)->luaScriptName);
+            case VEC4:
+                return FlagData::MakeFlagFromScript<vec4>(((ScriptFlagBase*)this)->luaScriptName);
+            case QUAT:
+                return FlagData::MakeFlagFromScript<quat>(((ScriptFlagBase*)this)->luaScriptName);
             default:
                 WARNING_MESSAGE("Unsupported flag type for cloning");
                 return nullptr;
@@ -1021,6 +1113,79 @@ FlagData::operator Flag()
     return Flag(shared_from_this());
 }
 
+namespace {
+
+struct LazyErrorScope {
+    const char* content;
+    std::string* file;
+    LazyErrorScope* previous;
+    size_t columnStart;
+    size_t columnEnd;
+    bool success;
+    bool prepared = false;
+    ErrorInfos::ErrorType errorType;
+    std::string* fileName;
+    const char* lineContent;
+    int lineNumber;
+    std::string* messageExtra;
+
+    LazyErrorScope(const char* text, std::string* fileName);
+    ~LazyErrorScope();
+    LazyErrorScope(const LazyErrorScope&) = delete;
+    LazyErrorScope& operator=(const LazyErrorScope&) = delete;
+};
+
+thread_local LazyErrorScope* lazyErrorScope = nullptr;
+
+[[gnu::always_inline]] inline LazyErrorScope::LazyErrorScope(const char* text, std::string* name)
+    : content(text)
+    , file(name)
+    , previous(lazyErrorScope)
+    , columnStart(vError.column_start)
+    , columnEnd(vError.column_end)
+    , success(vError.success)
+{
+    vError.success = true;
+    vError.column_start = 1;
+    vError.column_end = 1;
+    lazyErrorScope = this;
+}
+
+[[gnu::always_inline]] inline LazyErrorScope::~LazyErrorScope()
+{
+    if (prepared) [[unlikely]] {
+        vError.errorType = errorType;
+        vError.fileName = fileName;
+        vError.LineContent = lineContent;
+        vError.lineNumber = lineNumber;
+        vError.messageExtra = messageExtra;
+    }
+    vError.success = success;
+    vError.column_start = columnStart;
+    vError.column_end = columnEnd;
+    lazyErrorScope = previous;
+}
+
+}
+
+void prepareErrorContext()
+{
+    LazyErrorScope* scope = lazyErrorScope;
+    if (!scope || scope->prepared)
+        return;
+    scope->prepared = true;
+    scope->errorType = vError.errorType;
+    scope->fileName = vError.fileName;
+    scope->lineContent = vError.LineContent;
+    scope->lineNumber = vError.lineNumber;
+    scope->messageExtra = vError.messageExtra;
+    vError.errorType = ErrorInfos::ErrorType::NONE;
+    vError.fileName = scope->file;
+    vError.LineContent = scope->content;
+    vError.lineNumber = 0;
+    vError.messageExtra = nullptr;
+}
+
 ErrorContextScope::ErrorContextScope(const char* content, std::string* file)
     : success(vError.success)
     , errorType(vError.errorType)
@@ -1030,7 +1195,9 @@ ErrorContextScope::ErrorContextScope(const char* content, std::string* file)
     , columnStart(vError.column_start)
     , columnEnd(vError.column_end)
     , messageExtra(vError.messageExtra)
+    , lazyScope(lazyErrorScope)
 {
+    lazyErrorScope = nullptr;
     vError.success = true;
     vError.errorType = ErrorInfos::ErrorType::NONE;
     vError.fileName = file;
@@ -1043,6 +1210,7 @@ ErrorContextScope::ErrorContextScope(const char* content, std::string* file)
 
 ErrorContextScope::~ErrorContextScope()
 {
+    lazyErrorScope = static_cast<LazyErrorScope*>(lazyScope);
     vError.success = success;
     vError.errorType = errorType;
     vError.fileName = fileName;
@@ -1096,6 +1264,27 @@ size_t skipOpaque(std::string_view s, size_t i)
         return close == npos ? npos : close + 1;
     }
     return i;
+}
+
+size_t findClosingBracket(std::string_view s, size_t openIdx)
+{
+    int depth = 0;
+    size_t i = openIdx;
+    while (i < s.size()) {
+        size_t skipped = skipOpaque(s, i);
+        if (skipped == npos)
+            return npos;
+        if (skipped != i) {
+            i = skipped;
+            continue;
+        }
+        if (s[i] == '[')
+            depth++;
+        else if (s[i] == ']' && --depth == 0)
+            return i;
+        i++;
+    }
+    return npos;
 }
 
 size_t findClosingParen(std::string_view s, size_t openIdx)
@@ -1171,6 +1360,7 @@ std::string unescapeStringLiteral(std::string_view inner)
 
 void reportError(ErrorInfos::ErrorType type, size_t columnStart, size_t columnEnd, std::string message)
 {
+    prepareErrorContext();
     vError.success = false;
     vError.errorType = type;
     vError.column_start = columnStart;
@@ -1190,6 +1380,20 @@ bool runTrackingErrors(F&& f)
     f();
     bool ok = vError.success;
     vError.success = previous && ok;
+    return ok;
+}
+
+template <typename F>
+[[gnu::always_inline]] inline bool runInLazyContext(const char* text, std::string* fileName, F&& f)
+{
+    bool ok;
+    {
+        LazyErrorScope scope(text, fileName);
+        f();
+        ok = vError.success;
+    }
+    if (!ok)
+        vError.success = false;
     return ok;
 }
 
@@ -1239,6 +1443,7 @@ std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& arg
         return func(args);
 
     if (expectedArgTypes.size() != args.size()) {
+        prepareErrorContext();
         vError.success = false;
         vError.errorType = ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT;
         vError.setMessage(name + " expects " +
@@ -1256,6 +1461,7 @@ std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& arg
                 continue;
             }
 
+            prepareErrorContext();
             vError.success = false;
             vError.errorType = ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_TYPE;
             vError.setMessage(name + " argument " +
@@ -1314,34 +1520,6 @@ const LogicBlock::Function* LogicBlock::findFunction(const std::string& name, si
             untyped = &f;
     }
     return untyped;
-}
-
-const LogicBlock::Function* LogicBlock::resolveOverload(const Function& first, const Arguments& args)
-{
-    auto it = functions.find(first.getName());
-    if (it == functions.end())
-        return &first;
-
-    const Function* best = &first;
-    int bestScore = INT_MAX;
-    for (const Function& f : it->second) {
-        if (!f.isTypeChecked() || f.getArgCount() != args.size())
-            continue;
-        int score = 0;
-        for (size_t i = 0; i < args.size() && score != INT_MAX; i++) {
-            FlagData::Type want = f.getArgType(i), got = args[i].type;
-            if (want == got) continue;
-            else if (want == FlagData::NONE) score += 1;
-            else if (want == FlagData::FLOAT && got == FlagData::INT) score += 2;
-            else if (want == FlagData::INT && got == FlagData::FLOAT) score += 3;
-            else score = INT_MAX;
-        }
-        if (score < bestScore) {
-            bestScore = score;
-            best = &f;
-        }
-    }
-    return best;
 }
 
 using Value = LogicBlock::Value;
@@ -1590,6 +1768,7 @@ const quat identityQuat(1.0f, 0.0f, 0.0f, 0.0f);
 
 void typeError(const std::string& message)
 {
+    prepareErrorContext();
     vError.success = false;
     vError.errorType = ErrorInfos::ErrorType::UNSUPPORTED_OPERATION;
     vError.column_start = 0;
@@ -1623,6 +1802,147 @@ int vectorLength(FlagData::Type type)
 
 namespace {
 
+struct ContextEntry {
+    const std::string* key;
+    const EntityRef* entity;
+    uint64_t hash;
+};
+
+constexpr size_t MAX_CONTEXT_ENTRIES = 256;
+thread_local ContextEntry contextEntries[MAX_CONTEXT_ENTRIES];
+thread_local size_t contextCount = 0;
+
+[[gnu::always_inline]] inline uint64_t contextHash()
+{
+    size_t n = contextCount;
+    return n ? contextEntries[std::min(n, MAX_CONTEXT_ENTRIES) - 1].hash : 0;
+}
+
+inline const ContextEntry* findContext(const std::string* key)
+{
+    for (size_t i = std::min(contextCount, MAX_CONTEXT_ENTRIES); i-- > 0;)
+        if (contextEntries[i].key == key)
+            return &contextEntries[i];
+    return nullptr;
+}
+
+uint64_t mixContext(uint64_t h, const void* key, const void* entity)
+{
+    h = (h ^ reinterpret_cast<uintptr_t>(key)) * 0x9E3779B97F4A7C15ull;
+    h ^= h >> 31;
+    h = (h ^ reinterpret_cast<uintptr_t>(entity)) * 0xBF58476D1CE4E5B9ull;
+    h ^= h >> 29;
+    return h | 1;
+}
+
+void pushContext(const std::string* key, const EntityRef* entity)
+{
+    size_t n = contextCount++;
+    if (n >= MAX_CONTEXT_ENTRIES) [[unlikely]] {
+        if (n == MAX_CONTEXT_ENTRIES)
+            reportError(ErrorInfos::ErrorType::RECURSION_LIMIT, 0, 0, "contexts nested more than " + std::to_string(MAX_CONTEXT_ENTRIES) + " deep");
+        return;
+    }
+    if (entity && !*entity)
+        entity = nullptr;
+    uint64_t parent = n ? contextEntries[n - 1].hash : 0;
+    contextEntries[n] = { key, entity, mixContext(parent, key, entity ? entity->get() : nullptr) };
+}
+
+void pushContextValues(const std::string* const* keys, const std::pair<uint32_t, uint32_t>* columns, const Value* values, size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        const Value& value = values[i];
+        if (value.type != FlagData::ENTITY) [[unlikely]] {
+            reportError(ErrorInfos::ErrorType::UNSUPPORTED_OPERATION, columns[i].first, columns[i].second,
+                std::string("expected entity, got ") + typeName(value.type));
+            pushContext(keys[i], nullptr);
+            continue;
+        }
+        pushContext(keys[i], value.e);
+    }
+}
+
+struct ContextNames {
+    std::mutex mutex;
+    std::unordered_set<std::string> names;
+};
+
+ContextNames& contextNames()
+{
+    static ContextNames names;
+    return names;
+}
+
+}
+
+LogicBlock::ContextKey LogicBlock::contextKey(std::string_view name)
+{
+    ContextNames& names = contextNames();
+    std::lock_guard<std::mutex> lock(names.mutex);
+    return { &*names.names.emplace(name).first };
+}
+
+LogicBlock::ContextKey LogicBlock::ectxKey()
+{
+    static const ContextKey key = contextKey("ectx");
+    return key;
+}
+
+EntityRef* LogicBlock::ContextScope::reserve(size_t n)
+{
+    if (n <= INLINE_REFS)
+        return inlineRefs;
+    heapRefs = std::make_unique<EntityRef[]>(n);
+    return heapRefs.get();
+}
+
+void LogicBlock::ContextScope::push(ContextKey key, EntityRef* ref)
+{
+    pushContext(key.name, ref);
+    count++;
+}
+
+LogicBlock::ContextScope::ContextScope(EntityRef ectx)
+{
+    inlineRefs[0] = std::move(ectx);
+    push(ectxKey(), inlineRefs);
+}
+
+LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<ContextKey, EntityRef>> entries)
+{
+    EntityRef* refs = reserve(entries.size());
+    for (const auto& [key, ref] : entries) {
+        refs[count] = ref;
+        push(key, refs + count);
+    }
+}
+
+LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<std::string_view, EntityRef>> entries)
+{
+    EntityRef* refs = reserve(entries.size());
+    for (const auto& [name, ref] : entries) {
+        refs[count] = ref;
+        push(contextKey(name), refs + count);
+    }
+}
+
+LogicBlock::ContextScope::ContextScope(const std::unordered_map<std::string, EntityRef>& entries)
+{
+    EntityRef* refs = reserve(entries.size());
+    for (const auto& [name, ref] : entries) {
+        refs[count] = ref;
+        push(contextKey(name), refs + count);
+    }
+}
+
+LogicBlock::ContextScope::~ContextScope()
+{
+    contextCount -= count;
+}
+
+namespace {
+
 [[gnu::cold, gnu::noinline]] void conditionError(FlagData::Type type)
 {
     typeError(std::string("can't use a ") + typeName(type) + " as a condition");
@@ -1636,6 +1956,20 @@ namespace {
     return result;
 }
 
+}
+
+std::string floatToString(float f)
+{
+    char buffer[32];
+    auto result = std::to_chars(buffer, buffer + sizeof(buffer), f, std::chars_format::general, 6);
+    return std::string(buffer, result.ptr);
+}
+
+std::string floatToSaveString(float f)
+{
+    char buffer[32];
+    auto result = std::to_chars(buffer, buffer + sizeof(buffer), f);
+    return std::string(buffer, result.ptr);
 }
 
 std::string formatVector(const float* components, int count)
@@ -1794,7 +2128,7 @@ std::string LogicBlock::Value::asString() const
 {
     switch (type) {
         case FlagData::INT: return std::to_string(i);
-        case FlagData::FLOAT: return std::to_string(f);
+        case FlagData::FLOAT: return floatToString(f);
         case FlagData::BOOL: return b ? "true" : "false";
         case FlagData::STRING: return text();
         case FlagData::VEC2: return formatVector(&v2[0], 2);
@@ -1804,7 +2138,7 @@ std::string LogicBlock::Value::asString() const
             float c[4] = { q->w, q->x, q->y, q->z };
             return formatVector(c, 4);
         }
-        case FlagData::ENTITY: return e ? "entity" : "null";
+        case FlagData::ENTITY: return e ? getEntityName(*e) : "null";
         default: return std::string();
     }
 }
@@ -1946,6 +2280,7 @@ constexpr size_t HOOK_CACHE_SIZE = 8;
 
 struct HookCacheEntries {
     const FlagData* flags[HOOK_CACHE_SIZE];
+    uint64_t contexts[HOOK_CACHE_SIZE];
     Value values[HOOK_CACHE_SIZE];
 };
 
@@ -2039,10 +2374,22 @@ Value storedValue(FlagData& flag)
     }
 }
 
+Value scriptedVector(FlagData& flag)
+{
+    switch (flag.type) {
+        case FlagData::VEC2: return Value(static_cast<Vec2ScriptFlag&>(flag).get());
+        case FlagData::VEC3: return Value(static_cast<Vec3ScriptFlag&>(flag).get());
+        case FlagData::VEC4: return Value(static_cast<Vec4ScriptFlag&>(flag).get());
+        default: return Value(static_cast<QuatScriptFlag&>(flag).get());
+    }
+}
+
 Value rawValue(FlagData& flag)
 {
     if (flag.isLogicBlock)
         return static_cast<LogicFlag&>(flag).evaluateValue();
+    if (flag.isScripted && FlagData::isVectorType(flag.type))
+        return scriptedVector(flag);
     switch (flag.type) {
         case FlagData::INT: return Value(flag.raw_int());
         case FlagData::FLOAT: return Value(flag.raw_float());
@@ -2113,10 +2460,12 @@ Value hookedValue(FlagData& flag)
         return rawValue(flag);
 
     bool cacheable = evalDepth > 0 && active == 0;
+    uint64_t context = 0;
     if (cacheable) {
+        context = contextHash();
         HookCacheEntries& cache = hookCache;
         for (size_t i = 0; i < hookCacheCount; i++)
-            if (cache.flags[i] == &flag)
+            if (cache.flags[i] == &flag && cache.contexts[i] == context)
                 return cache.values[i];
     }
 
@@ -2148,6 +2497,7 @@ Value hookedValue(FlagData& flag)
     if (cacheable && hookCacheCount < HOOK_CACHE_SIZE) {
         HookCacheEntries& cache = hookCache;
         cache.flags[hookCacheCount] = &flag;
+        cache.contexts[hookCacheCount] = context;
         cache.values[hookCacheCount] = result;
         hookCacheCount++;
         evalDirty = true;
@@ -2179,7 +2529,7 @@ void attachHookList(Flag& slot, FlagHookList* list)
 
 void attachHookList(const std::string& target, FlagHookList* list)
 {
-    if (Flag* slot = Loader<Flag>::getIfExist(target))
+    if (Flag* slot = existingSlot(target))
         attachHookList(*slot, list);
 }
 
@@ -2358,11 +2708,25 @@ bool Flags::isHookNative(const std::string& name)
 
 void Flags::attachHooks(const std::string& name, Flag& slot)
 {
-    HookRegistry& registry = hookRegistry();
-    std::lock_guard<std::mutex> lock(registry.mutex);
-    auto it = registry.byTarget.find(name);
-    if (it != registry.byTarget.end())
-        attachHookList(slot, it->second.get());
+    {
+        HookRegistry& registry = hookRegistry();
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        auto it = registry.byTarget.find(name);
+        if (it != registry.byTarget.end())
+            attachHookList(slot, it->second.get());
+    }
+    Flag* runtime = nullptr;
+    {
+        RuntimeFlags& flags = runtimeFlags();
+        std::lock_guard<std::mutex> lock(flags.mutex);
+        auto it = flags.slots.find(name);
+        if (it != flags.slots.end() && &it->second != &slot)
+            runtime = &it->second;
+    }
+    if (runtime && slot.flag) {
+        runtime->setData(slot.flag);
+        LogicBlock::invalidateFlagReferences();
+    }
 }
 
 void Flags::reattachHooks()
@@ -2378,7 +2742,7 @@ void Flags::reportDormantHooks()
     HookRegistry& registry = hookRegistry();
     std::lock_guard<std::mutex> lock(registry.mutex);
     for (auto& [name, hook] : registry.byName)
-        if (!Loader<Flag>::loadingInfos.count(hook->target) && !(Loader<Flag>::getIfExist(hook->target) && Loader<Flag>::getIfExist(hook->target)->flag))
+        if (!Loader<Flag>::loadingInfos.count(hook->target) && !(existingSlot(hook->target) && existingSlot(hook->target)->flag))
             WARNING_MESSAGE("Hook '" + name + "': unknown flag '" + hook->target + "'");
 }
 
@@ -2407,6 +2771,10 @@ LogicBlock::Value LogicBlock::Value::fromFlag(FlagData& flag)
         case FlagData::FLOAT: return Value(flag.raw_float());
         case FlagData::BOOL: return Value(flag.raw_bool());
         case FlagData::STRING: return Value(flag.raw_string());
+        case FlagData::VEC2:
+        case FlagData::VEC3:
+        case FlagData::VEC4:
+        case FlagData::QUAT: return flag.isScripted ? scriptedVector(flag) : Value();
         default: return Value();
     }
 }
@@ -2781,6 +3149,56 @@ inline void setBool(Value& a, bool value)
 
 }
 
+const LogicBlock::Function* LogicBlock::resolveOverload(const Function& first, const Arguments& args)
+{
+    auto it = functions.find(first.getName());
+    if (it == functions.end())
+        return &first;
+
+    constexpr int NOT_VIABLE = -1;
+    auto rank = [&](const Function& f, size_t i) {
+        FlagData::Type want = f.getArgType(i), got = args[i].type;
+        if (want == got) return 0;
+        if (want == FlagData::NONE) return 1;
+        if ((want == FlagData::FLOAT && got == FlagData::INT) || (want == FlagData::INT && got == FlagData::FLOAT)) return 2;
+        return NOT_VIABLE;
+    };
+    auto viable = [&](const Function& f) {
+        if (!f.isTypeChecked() || f.getArgCount() != args.size())
+            return false;
+        for (size_t i = 0; i < args.size(); i++)
+            if (rank(f, i) == NOT_VIABLE)
+                return false;
+        return true;
+    };
+    auto better = [&](const Function& a, const Function& b) {
+        bool strictly = false;
+        for (size_t i = 0; i < args.size(); i++) {
+            int ra = rank(a, i), rb = rank(b, i);
+            if (ra > rb)
+                return false;
+            strictly |= ra < rb;
+        }
+        return strictly;
+    };
+
+    const Function* best = nullptr;
+    for (const Function& f : it->second)
+        if (viable(f) && (!best || better(f, *best)))
+            best = &f;
+    if (!best)
+        return &first;
+    for (const Function& f : it->second)
+        if (&f != best && viable(f) && !better(*best, f)) {
+            std::string types;
+            for (size_t i = 0; i < args.size(); i++)
+                types += (i ? ", " : "") + std::string(typeName(args[i].type));
+            reportError(ErrorInfos::ErrorType::AMBIGUOUS_CALL, vError.column_start, vError.column_end, first.getName() + "(" + types + ")");
+            return nullptr;
+        }
+    return best;
+}
+
 LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
 {
     uint32_t generation = functionGeneration.load(std::memory_order_acquire);
@@ -2834,9 +3252,9 @@ LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
         vError.column_start = errorColumn;
         vError.column_end = errorColumn + functionName.size();
         Arguments args(arguments, children.size());
-        if (func->isOverloaded())
-            func = resolveOverload(*func, args);
-        result = func->call(args, argumentStringOffsets);
+        const Function* chosen = func->isOverloaded() ? resolveOverload(*func, args) : func;
+        if (chosen)
+            result = chosen->call(args, argumentStringOffsets);
     });
 
     if (!ok)
@@ -2915,6 +3333,34 @@ static std::string nodeTypeName(const VulpineBind<FlagOperator>::Node *node)
     return node->unaryType < FlagData::NONE ? typeName(node->unaryType) : std::string(node->name);
 }
 
+LogicBlock::Value LogicBlock::ContextRefNode::evaluate() const
+{
+    if (const ContextEntry* entry = findContext(ectxKey().name))
+        return Value::borrow(entry->entity);
+    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, columnEnd, "'ectx' outside a context");
+    return Value::nullEntity();
+}
+
+LogicBlock::Value LogicBlock::ContextNode::evaluate() const
+{
+    size_t n = keys.size();
+    Value inlineValues[4];
+    std::unique_ptr<Value[]> heapValues;
+    Value* values = inlineValues;
+    if (n > 4) {
+        heapValues = std::make_unique<Value[]>(n);
+        values = heapValues.get();
+    }
+    for (size_t i = 0; i < n; i++)
+        values[i] = children[i]->evaluate();
+    pushContextValues(keys.data(), columns.data(), values, n);
+    struct Pop {
+        size_t n;
+        ~Pop() { contextCount -= n; }
+    } pop { n };
+    return children[n]->evaluate();
+}
+
 LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : column(column)
 {
     for(size_t k = 0; k < value.size(); k++)
@@ -2948,6 +3394,7 @@ LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : c
 
     for(int in = 0; in < FlagData::NONE; in++)
     {
+        baseNodes[in] = inTypes[in];
         for(auto &t : accessTokens)
         {
             
@@ -2992,40 +3439,61 @@ LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : c
 
 LogicBlock::Value LogicBlock::AccessNode::evaluate() const
 {
-    auto base = children[0]->evaluate();
+    Value base = children[0]->evaluate();
+    return apply(base);
+}
 
-    // Keep all iterator loaded in memory when evaluating access (prevent memory crashes due to virtual members)
-    // Allocated to a big number like 32 to avoid excessive re-allocation
-    static thread_local std::vector<VulpineBind<FlagOperator>::Iterator> iterators;
-
-
+LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
+{
+    using Iterator = VulpineBind<FlagOperator>::Iterator;
+    constexpr size_t INLINE_ITERATORS = 8;
     const int size = accessTokens.size()+1;
-    // Only trigger memory allocation if the new size is the biggest to have occured yet in any access operator
-    iterators.resize(size);
+    struct Iterators {
+        alignas(Iterator) unsigned char storage[INLINE_ITERATORS * sizeof(Iterator)];
+        std::unique_ptr<unsigned char[]> heap;
+        Iterator* data;
+        size_t count = 0;
+        Iterators(size_t n)
+        {
+            if (n > INLINE_ITERATORS)
+                heap.reset(new unsigned char[n * sizeof(Iterator)]);
+            data = reinterpret_cast<Iterator*>(heap ? heap.get() : storage);
+        }
+        ~Iterators()
+        {
+            for (size_t i = 0; i < count; i++)
+                data[i].~Iterator();
+        }
+        Iterator* next() { return data + count++; }
+        Iterator& operator[](size_t i) { return data[i]; }
+        Iterator& back() { return data[count - 1]; }
+    } iterators(size);
     
     /*
         Initialiasing first iterator
     */
+    void* data;
     switch (base.type)
     {
-        case FlagData::INT    : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.i);   break;
-        case FlagData::FLOAT  : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.f);   break;
-        case FlagData::BOOL   : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.b);   break;
+        case FlagData::INT    : data = &base.i; break;
+        case FlagData::FLOAT  : data = &base.f; break;
+        case FlagData::BOOL   : data = &base.b; break;
         case FlagData::STRING :
         {
             static std::string emptyString;
-            iterators[0] = VulpineBind<FlagOperator>::Iterator(base.str ? &base.str->text : &emptyString);
+            data = base.str ? &base.str->text : &emptyString;
             break;
         }
-        case FlagData::VEC2   : iterators[0] = VulpineBind<FlagOperator>::Iterator(&base.v2);  break;
-        case FlagData::VEC3   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec3 *)base.v3);   break;
-        case FlagData::VEC4   : iterators[0] = VulpineBind<FlagOperator>::Iterator((vec4 *)base.v4);   break;
-        case FlagData::QUAT   : iterators[0] = VulpineBind<FlagOperator>::Iterator((quat *)base.q);    break;
-        case FlagData::ENTITY : iterators[0] = VulpineBind<FlagOperator>::Iterator(base.e && *base.e ? (EntityRef *)base.e : (EntityRef *)nullptr);    break;
+        case FlagData::VEC2   : data = &base.v2; break;
+        case FlagData::VEC3   : data = (vec3 *)base.v3; break;
+        case FlagData::VEC4   : data = (vec4 *)base.v4; break;
+        case FlagData::QUAT   : data = (quat *)base.q; break;
+        case FlagData::ENTITY : data = base.e && *base.e ? (EntityRef *)base.e : nullptr; break;
         default: 
             reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, column, column + accessLength(), std::string("no members on ") + typeName(base.type));
         return Value();
     }
+    (new (iterators.next()) Iterator(data))->setNode(baseNodes[base.type]);
 
     if(!iterators[0] && !accessPaths[base.type].empty())
     {
@@ -3063,8 +3531,7 @@ LogicBlock::Value LogicBlock::AccessNode::evaluate() const
         for(int i = 1; i < size; i++)
         {
             auto branch = accessPaths[base.type][i-1];
-            iterators[i] = branch->toChild(iterators[i-1].getData());
-            iterators[i].setNode(branch->type);
+            (new (iterators.next()) Iterator(branch->toChild(iterators[i-1].getData())))->setNode(branch->type);
 
             if(!iterators[i])
             {
@@ -3152,20 +3619,10 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
             case '-': push(Token::SUBTRACT, "-", i, i); i++; continue;
             case '*': push(Token::MULTIPLY, "*", i, i); i++; continue;
             case '/': push(Token::DIVIDE, "/", i, i); i++; continue;
-            case 'a': 
-                if(next == 'n' and str[min(n-1, i+2)] == 'd')
-                {
-                    push(Token::LOGICAL_AND, "and", i, i + 1); i += 3; continue;
-                }
             case '&':
                 if (next != '&')
                     return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '&'");
-                push(Token::LOGICAL_AND, "&&", i, i + 2); i += 2; continue;
-            case 'o':
-                if(next == 'r')
-                {
-                    push(Token::LOGICAL_OR, "or", i, i + 1); i += 2; continue;
-                }
+                push(Token::LOGICAL_AND, "&&", i, i + 1); i += 2; continue;
             case '|':
                 if (next != '|')
                     return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '|'");
@@ -3190,6 +3647,16 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
             case ',':
                 return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected ','");
             case '~': push(Token::FLAG, "~", i, i); i++; continue;
+            case '[': {
+                size_t close = findClosingBracket(str, i);
+                if (close == npos)
+                    return fail(ErrorInfos::ErrorType::UNMATCHED_PARENS, i, n, "missing ']'");
+                push(Token::CONTEXT, str.substr(i, close + 1 - i), i, close);
+                i = close + 1;
+                continue;
+            }
+            case ']':
+                return fail(ErrorInfos::ErrorType::UNMATCHED_PARENS, i, i, "unexpected ']'");
             case '"':
             case '\'': {
                 size_t end = skipStringLiteral(str, i);
@@ -3207,7 +3674,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
 
                 while (i < n) {
                     char w = str[i];
-                    if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
+                    if (std::isspace((unsigned char)w) || std::strchr("()[]&|!=<>+-*/,\"'~", w))
                         break;
                     if (w == '$' && i + 1 < n && str[i + 1] == '{')
                         break;
@@ -3247,7 +3714,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 i += 3;
                 continue;
             }
-            if (std::isspace((unsigned char)w) || std::strchr("()&|!=<>+-*/,\"'~", w))
+            if (std::isspace((unsigned char)w) || std::strchr("()[]&|!=<>+-*/,\"'~", w))
                 break;
             if (w == '.' && (!numeric || (i + 1 < n && (std::isalpha((unsigned char)str[i + 1]) || str[i + 1] == '_'))))
                 break;
@@ -3266,6 +3733,8 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
         if (word == "if") { push(Token::IF, word, start, i - 1); continue; }
         if (word == "then") { push(Token::THEN, word, start, i - 1); continue; }
         if (word == "else") { push(Token::ELSE, word, start, i - 1); continue; }
+        if (word == "and") { push(Token::LOGICAL_AND, word, start, i - 1); continue; }
+        if (word == "or") { push(Token::LOGICAL_OR, word, start, i - 1); continue; }
 
         size_t j = i;
         while (j < n && std::isspace((unsigned char)str[j]))
@@ -3313,6 +3782,8 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
                 return std::make_shared<FlagRefNode>(value.substr(2, value.length() - 3), false, column, column + value.size() - 1);
             if (value == "~")
                 return std::make_shared<TildeNode>(column);
+            if (value == "ectx")
+                return std::make_shared<ContextRefNode>(column, column + 3);
             if (std::isalpha((unsigned char)value[0]) || value[0] == '_')
                 return std::make_shared<FlagRefNode>(value, false, column, column + value.size() - 1);
             reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1,
@@ -3346,8 +3817,8 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
                     continue;
                 }
                 char c = all[i];
-                if (c == '(') depth++;
-                else if (c == ')') depth--;
+                if (c == '(' || c == '[') depth++;
+                else if (c == ')' || c == ']') depth--;
                 else if (c == ',' && depth == 0) {
                     pieces.emplace_back(pieceStart, i);
                     pieceStart = i + 1;
@@ -3558,6 +4029,99 @@ struct LogicBlock::Parser {
         return node;
     }
 
+    OperationNodePtr parseContext(size_t idx)
+    {
+        std::string_view all(tokens[idx].value);
+        size_t column = columnOf(idx);
+        auto fail = [&](size_t start, size_t end, std::string message) -> OperationNodePtr {
+            failed = true;
+            reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column + start, column + end, std::move(message));
+            return nullptr;
+        };
+        auto trim = [&](size_t& s, size_t& e) {
+            while (s < e && std::isspace((unsigned char)all[s])) s++;
+            while (e > s && std::isspace((unsigned char)all[e - 1])) e--;
+        };
+
+        struct Piece { size_t start, end, colon; };
+        std::vector<Piece> pieces;
+        size_t pieceStart = 1, colon = npos;
+        int depth = 0;
+        for (size_t k = 1; k + 1 < all.size();) {
+            size_t skipped = skipOpaque(all, k);
+            if (skipped == npos)
+                break;
+            if (skipped != k) {
+                k = skipped;
+                continue;
+            }
+            char c = all[k];
+            if (c == '(' || c == '[') depth++;
+            else if (c == ')' || c == ']') depth--;
+            else if (depth == 0 && c == ':' && colon == npos) colon = k;
+            else if (depth == 0 && c == ',') {
+                pieces.push_back({ pieceStart, k, colon });
+                pieceStart = k + 1;
+                colon = npos;
+            }
+            k++;
+        }
+        pieces.push_back({ pieceStart, all.size() - 1, colon });
+
+        auto node = std::make_shared<ContextNode>();
+        node->expectedChildren = (int)pieces.size() + 1;
+        for (const Piece& piece : pieces) {
+            size_t s = piece.start, e = piece.end;
+            trim(s, e);
+            if (s == e)
+                return fail(0, all.size() - 1, pieces.size() == 1 ? "empty context" : "empty entry");
+            const std::string* key = ectxKey().name;
+            size_t vs = s, ve = e;
+            if (piece.colon != npos) {
+                size_t ns = s, ne = piece.colon;
+                trim(ns, ne);
+                std::string_view name = all.substr(ns, ne - ns);
+                bool valid = !name.empty() && (std::isalpha((unsigned char)name[0]) || name[0] == '_');
+                for (size_t k = 0; valid && k < name.size(); k++) {
+                    if (name[k] == '-' && k + 2 < name.size() && name[k + 1] == '-' && isIdentifierChar(name[k + 2])) {
+                        k++;
+                        continue;
+                    }
+                    valid = isIdentifierChar(name[k]);
+                }
+                if (name.empty())
+                    return fail(piece.colon, piece.colon, "missing name");
+                if (!valid)
+                    return fail(ns, ne - 1, "invalid name '" + std::string(name) + "'");
+                key = contextKey(name).name;
+                vs = piece.colon + 1;
+                trim(vs, ve);
+                if (vs == ve)
+                    return fail(piece.colon, piece.colon, "missing value");
+            } else if (pieces.size() > 1)
+                return fail(s, e - 1, "expected 'name : value'");
+            for (const std::string* other : node->keys)
+                if (other == key)
+                    return fail(s, e - 1, "duplicate '" + *key + "'");
+
+            size_t savedStart = vError.column_start;
+            size_t savedEnd = vError.column_end;
+            vError.column_start = column + vs;
+            vError.column_end = vError.column_start;
+            OperationNodePtr value = compileTree(all.substr(vs, ve - vs));
+            vError.column_start = savedStart;
+            vError.column_end = savedEnd;
+            if (!value) {
+                failed = true;
+                return nullptr;
+            }
+            node->keys.push_back(key);
+            node->columns.push_back({ (uint32_t)(column + vs), (uint32_t)(column + ve - 1) });
+            node->addChild(value);
+        }
+        return node;
+    }
+
     OperationNodePtr parsePrimary()
     {
         const Token& token = tokens[i];
@@ -3585,7 +4149,7 @@ struct LogicBlock::Parser {
                     error(ErrorInfos::ErrorType::MALFORMED_IF_STATEMENT, ifIdx, "missing condition");
                     return nullptr;
                 }
-                OperationNodePtr condition = parseUnary();
+                OperationNodePtr condition = parseExpression();
                 if (!condition)
                     return nullptr;
                 if (!is(Token::THEN)) {
@@ -3594,7 +4158,7 @@ struct LogicBlock::Parser {
                     return nullptr;
                 }
                 i++;
-                OperationNodePtr thenBranch = parseUnary();
+                OperationNodePtr thenBranch = parseExpression();
                 if (!thenBranch)
                     return nullptr;
                 OperationNodePtr node = std::make_shared<ConditionalNode>();
@@ -3602,7 +4166,7 @@ struct LogicBlock::Parser {
                 node->addChild(thenBranch);
                 if (is(Token::ELSE)) {
                     i++;
-                    OperationNodePtr elseBranch = parseUnary();
+                    OperationNodePtr elseBranch = parseExpression();
                     if (!elseBranch)
                         return nullptr;
                     node->addChild(elseBranch);
@@ -3620,6 +4184,21 @@ struct LogicBlock::Parser {
             case Token::FUNCTION: {
                 size_t idx = i++;
                 return makeNode(idx);
+            }
+            case Token::CONTEXT: {
+                size_t idx = i++;
+                OperationNodePtr node = parseContext(idx);
+                if (!node)
+                    return nullptr;
+                if (!is(Token::PARENS_OPEN)) {
+                    error(ErrorInfos::ErrorType::SYNTAX_ERROR, atEnd() ? idx : i, "expected '(' after context");
+                    return nullptr;
+                }
+                OperationNodePtr body = parsePrimary();
+                if (!body)
+                    return nullptr;
+                node->addChild(body);
+                return node;
             }
             default:
                 error(ErrorInfos::ErrorType::SYNTAX_ERROR, i, "missing operand before '" + token.value + "'");
@@ -3670,6 +4249,11 @@ LogicBlock::Value LogicBlock::FlagRefNode::evaluate() const
         Value result;
         bool ok = runSilently([&] {
             FlagData* flag = resolve();
+            if ((!flag || flag->type == FlagData::ENTITY) && contextCount)
+                if (const ContextEntry* entry = findContext(contextName)) {
+                    result = Value::borrow(entry->entity);
+                    return;
+                }
             if (!flag) {
                 vError.success = false;
                 return;
@@ -3680,6 +4264,10 @@ LogicBlock::Value LogicBlock::FlagRefNode::evaluate() const
     }
 
     FlagData* flag = resolve();
+    if ((!flag || flag->type == FlagData::ENTITY) && contextCount) [[unlikely]]
+        if (const ContextEntry* entry = findContext(contextName))
+            return Value::borrow(entry->entity);
+
     if (!flag) {
         reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, column, columnEnd, name);
         return Value(false);
@@ -3709,6 +4297,7 @@ LogicBlock::OperationNodePtr LogicBlock::foldConstants(const OperationNodePtr& n
 
     switch (node->nodeType) {
         case OperationNode::VALUE:
+        case OperationNode::CONTEXT:
             return node;
         case OperationNode::CONDITIONAL:
             if (!isConstant(node->children[0]))
@@ -3773,7 +4362,7 @@ LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::stri
     Value result;
     bool ok = false;
     if (valid)
-        ok = runInContext(source.c_str(), fileName, [&] { result = root ? root->evaluate() : bytecode.evaluate(); });
+        ok = runInLazyContext(source.c_str(), fileName, [&] { result = root ? root->evaluate() : bytecode.evaluate(); });
     else {
         vError.success = false;
         result = Value(std::string());
@@ -4437,9 +5026,75 @@ void registerVectorFunctions()
 
 }
 
+namespace {
+
+using T_ = FlagData::Type;
+
+constexpr bool isScalar(T_ t) { return t == FlagData::INT || t == FlagData::FLOAT || t == FlagData::BOOL || t == FlagData::STRING; }
+
+template <T_ From, T_ To>
+Value castValue(const Value&) = delete;
+
+template <T_ From, T_ To> requires (From == To)
+Value castValue(const Value& v) { return v; }
+
+template <T_ From, T_ To> requires (From != To && To == FlagData::STRING)
+Value castValue(const Value& v) { return Value(v.asString()); }
+
+template <T_ From, T_ To> requires (From != To && isScalar(From) && To == FlagData::INT)
+Value castValue(const Value& v) { return Value(v.asInt()); }
+
+template <T_ From, T_ To> requires (From != To && isScalar(From) && To == FlagData::FLOAT)
+Value castValue(const Value& v) { return Value(v.asFloat()); }
+
+template <T_ From, T_ To> requires (From != To && (isScalar(From) || From == FlagData::ENTITY) && To == FlagData::BOOL)
+Value castValue(const Value& v) { return Value(v.asBool()); }
+
+using CastFn = Value (*)(const Value&);
+
+template <T_ From, T_ To>
+constexpr CastFn castFn()
+{
+    if constexpr (requires(const Value& v) { castValue<From, To>(v); })
+        return &castValue<From, To>;
+    else
+        return nullptr;
+}
+
+template <size_t... I>
+constexpr std::array<CastFn, sizeof...(I)> castTable(std::index_sequence<I...>)
+{
+    return { castFn<T_(I / FlagData::NONE), T_(I % FlagData::NONE)>()... };
+}
+
+constexpr auto castFns = castTable(std::make_index_sequence<FlagData::NONE * FlagData::NONE>());
+
+template <size_t... I>
+constexpr bool castsMatchTable(std::index_sequence<I...>)
+{
+    return ((LogicBlock::Casts::allowed(T_(I / FlagData::NONE), T_(I % FlagData::NONE)) == (castFns[I] != nullptr)) && ...);
+}
+
+static_assert(castsMatchTable(std::make_index_sequence<FlagData::NONE * FlagData::NONE>()), "every allowed cast needs a castValue, and only those");
+
+}
+
+void LogicBlock::registerTypecast(const char* name, FlagData::Type to)
+{
+    for (size_t from = 0; from < FlagData::NONE; from++)
+        if (CastFn fn = castFns[from * FlagData::NONE + to])
+            registerFunction(Function(name, to, { FlagData::Type(from) }, [fn](const Arguments& args) { return fn(args[0]); }));
+}
+
 void LogicBlock::registerAllFunctions()
 {
     registerVectorFunctions();
+
+    registerTypecast("int",    FlagData::INT);
+    registerTypecast("float",  FlagData::FLOAT);
+    registerTypecast("bool",   FlagData::BOOL);
+    registerTypecast("string", FlagData::STRING);
+    registerTypecast("entity", FlagData::ENTITY);
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
@@ -4475,21 +5130,6 @@ void LogicBlock::registerAllFunctions()
 
     LogicBlock::registerFunction(
         LogicBlock::Function(
-            "pow",
-            FlagData::Type::INT,
-            {
-                FlagData::Type::INT,
-                FlagData::Type::INT
-            },
-            [](const Arguments& args) -> Value
-            {
-                return Value(-5);
-            }
-        )
-    );
-
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
             "print",
             FlagData::Type::STRING,
             {
@@ -4503,7 +5143,7 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
+        LogicBlock::registerFunction(
         LogicBlock::Function(
             "notif",
             FlagData::Type::VEC3,
@@ -4753,6 +5393,9 @@ void ErrorInfos::printError() const
         case ErrorType::UNKNOWN_ACCESS : 
             errorMsg += withExtra("Unknown member");
             break;
+        case ErrorType::AMBIGUOUS_CALL:
+            errorMsg += withExtra("Ambiguous call");
+            break;
         default:
             errorMsg += "Unknown error";
             break;
@@ -4887,8 +5530,9 @@ struct LogicBlock::LogicBytecode::Builder {
 
     void binary(const OperationNodePtr& node, Opcode op)
     {
+        auto right = dynamic_cast<const FlagValueNode*>(node->children[1].get());
         generate(node->children[0]);
-        if (auto right = dynamic_cast<const FlagValueNode*>(node->children[1].get())) {
+        if (right) {
             emit(withConstant(op), constant(right->value));
             return;
         }
@@ -4920,6 +5564,33 @@ struct LogicBlock::LogicBytecode::Builder {
             uint32_t column = static_cast<uint32_t>(tilde->column);
             emit(LOAD_TILDE, 0, 0, { column, column });
             push();
+            return;
+        }
+
+        if (auto context = dynamic_cast<const ContextRefNode*>(n)) {
+            emit(LOAD_ECTX, 0, 0, { static_cast<uint32_t>(context->column), static_cast<uint32_t>(context->columnEnd) });
+            push();
+            return;
+        }
+
+        if (auto context = dynamic_cast<const ContextNode*>(n)) {
+            size_t count = context->keys.size();
+            for (size_t i = 0; i < count; i++)
+                generate(node->children[i]);
+            size_t start = out.contextKeys.size();
+            out.contextKeys.insert(out.contextKeys.end(), context->keys.begin(), context->keys.end());
+            out.contextColumns.insert(out.contextColumns.end(), context->columns.begin(), context->columns.end());
+            emit(CONTEXT_PUSH, start, count);
+            depth -= count;
+            generate(node->children[count]);
+            emit(CONTEXT_POP, 0, count);
+            return;
+        }
+
+        if (n->nodeType == OperationNode::ACCESS) {
+            generate(node->children[0]);
+            out.accessTable.push_back(std::static_pointer_cast<const AccessNode>(node));
+            emit(ACCESS, out.accessTable.size() - 1);
             return;
         }
 
@@ -5013,7 +5684,11 @@ bool LogicBytecode::build(const OperationNodePtr& root)
     constants.clear();
     flagTable.clear();
     functionTable.clear();
+    contextKeys.clear();
+    contextColumns.clear();
+    accessTable.clear();
     maxDepth = 0;
+    lone = false;
     program.reserve(DEFAULT_PROGRAM_ALLOC_SIZE);
     columns.reserve(DEFAULT_PROGRAM_ALLOC_SIZE);
 
@@ -5027,7 +5702,11 @@ bool LogicBytecode::build(const OperationNodePtr& root)
         constants.clear();
         flagTable.clear();
         functionTable.clear();
+        contextKeys.clear();
+        contextColumns.clear();
+        accessTable.clear();
         maxDepth = 0;
+        lone = false;
         return false;
     }
 
@@ -5036,6 +5715,11 @@ bool LogicBytecode::build(const OperationNodePtr& root)
     constants.shrink_to_fit();
     flagTable.shrink_to_fit();
     functionTable.shrink_to_fit();
+    contextKeys.shrink_to_fit();
+    contextColumns.shrink_to_fit();
+    accessTable.shrink_to_fit();
+    Opcode first = program[0].op;
+    lone = program.size() == 2 && (first <= LOAD_FLAG_SILENT || first == LOAD_TILDE || first == LOAD_ECTX);
     return true;
 }
 
@@ -5060,13 +5744,16 @@ LogicBlock::Value LogicBytecode::evaluate() const
         return Value();
     }
 
+    if (lone)
+        return single();
+
     Stack stack(maxDepth);
     Value* v = stack.data;
     size_t top = 0;
     const Instruction* begin = program.data();
     const Instruction* ip = begin;
 
-    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_TILDE == 0x21, "dispatch table must match the opcode values");
+    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_TILDE == 0x21 && LOAD_ECTX == 0x22 && ACCESS == 0x25, "dispatch table must match the opcode values");
     static void* const dispatch[] = {
         &&op_INVALID,
         &&op_RETURN,
@@ -5080,6 +5767,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
         &&op_ADD_CONST, &&op_SUB_CONST, &&op_MUL_CONST, &&op_DIV_CONST,
         &&op_EQ_CONST, &&op_NE_CONST, &&op_LT_CONST, &&op_LE_CONST, &&op_GT_CONST, &&op_GE_CONST,
         &&op_LOAD_TILDE,
+        &&op_LOAD_ECTX, &&op_CONTEXT_PUSH, &&op_CONTEXT_POP, &&op_ACCESS,
     };
 #define VM_OP(name) op_##name:
 #define VM_NEXT() goto *dispatch[(++ip)->op]
@@ -5103,6 +5791,14 @@ LogicBlock::Value LogicBytecode::evaluate() const
     }
     VM_OP(LOAD_FLAG_SILENT) v[top++] = readFlag(ip - begin, true); VM_NEXT();
     VM_OP(LOAD_TILDE) v[top++] = evaluateTilde(columns[ip - begin].first); VM_NEXT();
+    VM_OP(LOAD_ECTX) v[top++] = loadEctx(ip - begin); VM_NEXT();
+    VM_OP(CONTEXT_PUSH)
+        top -= ip->count;
+        pushContextValues(&contextKeys[ip->arg], &contextColumns[ip->arg], v + top, ip->count);
+        VM_NEXT();
+    VM_OP(CONTEXT_POP) contextCount -= ip->count; VM_NEXT();
+    VM_OP(ACCESS) v[top - 1] = accessTable[ip->arg]->apply(v[top - 1]); VM_NEXT();
+
 
     VM_OP(ADD) top--; arithmeticInPlace<'+'>(v[top - 1], v[top]); VM_NEXT();
     VM_OP(SUB) top--; arithmeticInPlace<'-'>(v[top - 1], v[top]); VM_NEXT();
@@ -5256,15 +5952,54 @@ bool LogicBytecode::evaluateNativeHook(const NativeHook& hook, const Value& tild
     }
 }
 
-LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent) const
+[[gnu::always_inline]] inline LogicBlock::Value LogicBytecode::loadFlag(size_t pc, size_t index) const
 {
-    const FlagEntry& entry = flagTable[program[pc].arg];
+    FlagData* flag = cachedFlag(flagTable[index]);
+    if (flag && !flag->isComputed() && !flag->isHooked()) {
+        switch (flag->type) {
+            case FlagData::INT: return Value(static_cast<IntFlag*>(flag)->value);
+            case FlagData::FLOAT: return Value(static_cast<FloatFlag*>(flag)->value);
+            case FlagData::BOOL: return Value(static_cast<BoolFlag*>(flag)->value);
+            default: break;
+        }
+    }
+    return readFlag(pc, false, index);
+}
+
+LogicBlock::Value LogicBytecode::single() const
+{
+    const Instruction& first = program[0];
+    switch (first.op) {
+        case LOAD_CONST: return constants[first.arg];
+        case LOAD_FLAG: return loadFlag(0, first.arg);
+        case LOAD_FLAG_SILENT: return readFlag(0, true);
+        case LOAD_ECTX: return loadEctx(0);
+        default: return evaluateTilde(columns[0].first);
+    }
+}
+
+LogicBlock::Value LogicBytecode::loadEctx(size_t pc) const
+{
+    if (const ContextEntry* entry = findContext(ectxKey().name))
+        return Value::borrow(entry->entity);
+    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, columns[pc].first, columns[pc].second, "'ectx' outside a context");
+    return Value::nullEntity();
+}
+
+LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent, size_t index) const
+{
+    const FlagEntry& entry = flagTable[index];
     auto resolve = [&]() -> FlagData* { return cachedFlag(entry); };
 
     if (silent) {
         Value result;
         bool ok = runSilently([&] {
             FlagData* flag = resolve();
+            if ((!flag || flag->type == FlagData::ENTITY) && contextCount)
+                if (const ContextEntry* context = findContext(entry.contextName)) {
+                    result = Value::borrow(context->entity);
+                    return;
+                }
             if (!flag) {
                 vError.success = false;
                 return;
@@ -5275,6 +6010,10 @@ LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent) const
     }
 
     FlagData* flag = resolve();
+    if ((!flag || flag->type == FlagData::ENTITY) && contextCount) [[unlikely]]
+        if (const ContextEntry* context = findContext(entry.contextName))
+            return Value::borrow(context->entity);
+
     if (!flag) {
         reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, columns[pc].first, columns[pc].second, entry.name);
         return Value(false);
@@ -5329,9 +6068,9 @@ LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
         vError.column_start = columnStart;
         vError.column_end = columnEnd;
         Arguments arguments(args, instruction.count);
-        if (func->isOverloaded())
-            func = resolveOverload(*func, arguments);
-        result = func->call(arguments, entry.argumentOffsets);
+        const Function* chosen = func->isOverloaded() ? resolveOverload(*func, arguments) : func;
+        if (chosen)
+            result = chosen->call(arguments, entry.argumentOffsets);
     });
 
     if (!ok)
