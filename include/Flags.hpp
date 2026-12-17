@@ -34,20 +34,20 @@ std::string expandFileSymbol(std::string_view expression, const std::string& ste
 std::string expandFileSymbolInName(std::string_view name, const std::string& stem);
 std::string expandFileSymbolInTemplate(std::string_view text, const std::string& stem);
 
-struct LogicOrigin {
+struct ScriptOrigin {
     std::string file;
     int line = 1;
 };
-using LogicOriginPtr = std::shared_ptr<const LogicOrigin>;
+using ScriptOriginPtr = std::shared_ptr<const ScriptOrigin>;
 
-LogicOriginPtr& loadingOrigin();
+ScriptOriginPtr& loadingOrigin();
 
-struct LogicOriginScope {
-    LogicOriginPtr previous;
-    LogicOriginScope(LogicOriginPtr origin) : previous(std::move(loadingOrigin())) { loadingOrigin() = std::move(origin); }
-    ~LogicOriginScope() { loadingOrigin() = std::move(previous); }
-    LogicOriginScope(const LogicOriginScope&) = delete;
-    LogicOriginScope& operator=(const LogicOriginScope&) = delete;
+struct ScriptOriginScope {
+    ScriptOriginPtr previous;
+    ScriptOriginScope(ScriptOriginPtr origin) : previous(std::move(loadingOrigin())) { loadingOrigin() = std::move(origin); }
+    ~ScriptOriginScope() { loadingOrigin() = std::move(previous); }
+    ScriptOriginScope(const ScriptOriginScope&) = delete;
+    ScriptOriginScope& operator=(const ScriptOriginScope&) = delete;
 };
 
 extern thread_local
@@ -77,7 +77,7 @@ extern thread_local
         } errorType;
 
         std::string* fileName;
-        const LogicOrigin* origin;
+        const ScriptOrigin* origin;
 
         const char* LineContent;
         int lineNumber;
@@ -127,7 +127,7 @@ struct ErrorContextScope {
     bool success;
     ErrorInfos::ErrorType errorType;
     std::string* fileName;
-    const LogicOrigin* origin;
+    const ScriptOrigin* origin;
     const char* lineContent;
     int lineNumber;
     size_t columnStart;
@@ -135,7 +135,7 @@ struct ErrorContextScope {
     std::string* messageExtra;
     void* lazyScope;
 
-    ErrorContextScope(const char* content, std::string* fileName = nullptr, const LogicOrigin* origin = nullptr);
+    ErrorContextScope(const char* content, std::string* fileName = nullptr, const ScriptOrigin* origin = nullptr);
     ~ErrorContextScope();
     ErrorContextScope(const ErrorContextScope&) = delete;
     ErrorContextScope& operator=(const ErrorContextScope&) = delete;
@@ -143,7 +143,7 @@ struct ErrorContextScope {
 
 void prepareErrorContext();
 
-struct ScriptNameWrapper {
+struct LuaNameWrapper {
     std::string scriptName;
 };
 
@@ -165,22 +165,22 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
         ENTITY,
         NONE);
     Type type;
-    bool isScripted = false;
-    bool isLogicBlock = false;
+    bool isLua = false;
+    bool isScript = false;
 
     bool isTemplate = false;
 
-    FlagData(Type t, bool scripted = false, bool logicBlock = false, bool templateFlag = false)
+    FlagData(Type t, bool lua = false, bool script = false, bool templateFlag = false)
         : type(t)
-        , isScripted(scripted)
-        , isLogicBlock(logicBlock)
+        , isLua(lua)
+        , isScript(script)
         , isTemplate(templateFlag)
     {
     }
     FlagData()
         : type(NONE)
-        , isScripted(false)
-        , isLogicBlock(false)
+        , isLua(false)
+        , isScript(false)
         , isTemplate(false) { };
 
     virtual ~FlagData() = default;
@@ -196,15 +196,15 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     static std::shared_ptr<FlagData> MakeFlag(const quat& value);
     static std::shared_ptr<FlagData> MakeFlag(const EntityRef& value);
     static std::shared_ptr<FlagData> MakeFlag(Entity& value) { return MakeFlag(entityRef(value)); }
-    static std::shared_ptr<FlagData> MakeLogicFlag(Type type, const std::string& logicBlock);
+    static std::shared_ptr<FlagData> MakeScriptFlag(Type type, const std::string& source);
 
     static std::shared_ptr<FlagData> MakeTemplateFlag(const std::string& text);
 
     template <typename T>
-    static std::shared_ptr<FlagData> MakeFlagFromScript(const std::string& scriptName);
+    static std::shared_ptr<FlagData> MakeFlagFromLua(const std::string& scriptName);
 
     template <typename T>
-    static std::shared_ptr<FlagData> MakeFlagFromLogicBlock(const std::string& logicBlock);
+    static std::shared_ptr<FlagData> MakeFlagFromScript(const std::string& source);
 
     FlagData& operator=(int v);
     FlagData& operator=(float v);
@@ -217,9 +217,9 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     FlagData& operator=(EntityRef v);
     FlagData& operator=(Entity& v) { return *this = entityRef(v); }
     template <typename T>
-    FlagData& operator=(const ScriptNameWrapper& v);
+    FlagData& operator=(const LuaNameWrapper& v);
 
-    bool isComputed() const { return isScripted || isLogicBlock || isTemplate; }
+    bool isComputed() const { return isLua || isScript || isTemplate; }
 
     static void invalidateHookCache();
 
@@ -274,10 +274,10 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
 };
 typedef std::shared_ptr<FlagData> FlagDataPtr;
 
-struct ScriptFlagBase : FlagData {
+struct LuaFlagBase : FlagData {
     std::string luaScriptName;
     // uint64_t lastUpdate = (uint64_t)(-1); // Force update on first get
-    ScriptFlagBase(Type t, const std::string& scriptName)
+    LuaFlagBase(Type t, const std::string& scriptName)
         : FlagData(t, true, false)
         , luaScriptName(scriptName)
     {
@@ -285,11 +285,11 @@ struct ScriptFlagBase : FlagData {
 };
 
 template <typename T>
-struct ScriptFlag : ScriptFlagBase {
+struct LuaFlag : LuaFlagBase {
     // T lastValue;
 
-    ScriptFlag(Type t, const std::string& scriptName)
-        : ScriptFlagBase(t, scriptName)
+    LuaFlag(Type t, const std::string& scriptName)
+        : LuaFlagBase(t, scriptName)
     {
     }
     // T get(T defaultValue)
@@ -352,9 +352,9 @@ struct IntFlag : FlagData {
     bool raw_bool() override { return value != 0; }
 };
 
-struct IntScriptFlag : ScriptFlag<int> {
-    IntScriptFlag(const std::string& scriptName)
-        : ScriptFlag(INT, scriptName)
+struct IntLuaFlag : LuaFlag<int> {
+    IntLuaFlag(const std::string& scriptName)
+        : LuaFlag(INT, scriptName)
     {
     }
 
@@ -379,9 +379,9 @@ struct FloatFlag : FlagData {
     bool raw_bool() override { return value != 0.0f; }
 };
 
-struct FloatScriptFlag : ScriptFlag<float> {
-    FloatScriptFlag(const std::string& scriptName)
-        : ScriptFlag(FLOAT, scriptName)
+struct FloatLuaFlag : LuaFlag<float> {
+    FloatLuaFlag(const std::string& scriptName)
+        : LuaFlag(FLOAT, scriptName)
     {
     }
 
@@ -437,7 +437,7 @@ struct StrTemplateFlag : StrFlag {
         isTemplate = true;
     }
 
-    LogicOriginPtr origin;
+    ScriptOriginPtr origin;
 
     std::string raw_string() override;
     int raw_int() override;
@@ -445,9 +445,9 @@ struct StrTemplateFlag : StrFlag {
     bool raw_bool() override { return !raw_string().empty(); }
 };
 
-struct StrScriptFlag : ScriptFlag<std::string> {
-    StrScriptFlag(const std::string& scriptName)
-        : ScriptFlag(STRING, scriptName)
+struct StrLuaFlag : LuaFlag<std::string> {
+    StrLuaFlag(const std::string& scriptName)
+        : LuaFlag(STRING, scriptName)
     {
     }
 
@@ -491,11 +491,11 @@ struct BoolFlag : FlagData {
     bool raw_bool() override { return value; }
 };
 
-struct BoolScriptFlag : ScriptFlag<bool> {
+struct BoolLuaFlag : LuaFlag<bool> {
     std::string luaScriptName;
 
-    BoolScriptFlag(const std::string& scriptName)
-        : ScriptFlag(BOOL, scriptName)
+    BoolLuaFlag(const std::string& scriptName)
+        : LuaFlag(BOOL, scriptName)
     {
     }
 
@@ -537,9 +537,9 @@ typedef VectorFlag<vec4, FlagData::VEC4> Vec4Flag;
 typedef VectorFlag<quat, FlagData::QUAT> QuatFlag;
 
 template <typename T, FlagData::Type TYPE>
-struct VectorScriptFlag : ScriptFlag<T> {
-    VectorScriptFlag(const std::string& scriptName)
-        : ScriptFlag<T>(TYPE, scriptName)
+struct VectorLuaFlag : LuaFlag<T> {
+    VectorLuaFlag(const std::string& scriptName)
+        : LuaFlag<T>(TYPE, scriptName)
     {
     }
 
@@ -557,10 +557,10 @@ struct VectorScriptFlag : ScriptFlag<T> {
     bool raw_bool() override { return false; }
 };
 
-typedef VectorScriptFlag<vec2, FlagData::VEC2> Vec2ScriptFlag;
-typedef VectorScriptFlag<vec3, FlagData::VEC3> Vec3ScriptFlag;
-typedef VectorScriptFlag<vec4, FlagData::VEC4> Vec4ScriptFlag;
-typedef VectorScriptFlag<quat, FlagData::QUAT> QuatScriptFlag;
+typedef VectorLuaFlag<vec2, FlagData::VEC2> Vec2ScriptFlag;
+typedef VectorLuaFlag<vec3, FlagData::VEC3> Vec3ScriptFlag;
+typedef VectorLuaFlag<vec4, FlagData::VEC4> Vec4ScriptFlag;
+typedef VectorLuaFlag<quat, FlagData::QUAT> QuatLuaFlag;
 
 struct EntityFlag : FlagData {
     EntityFlag(EntityRef v);
@@ -688,7 +688,7 @@ struct Flag {
     }
 
     template <typename T>
-    Flag& operator=(const ScriptNameWrapper& v);
+    Flag& operator=(const LuaNameWrapper& v);
 
     FlagData& operator*() const
     {
@@ -789,9 +789,9 @@ public:
     }
 
     template<typename T>
-    void setFlagFromLogicBlock(const std::string& flag, const std::string& logicBlock)
+    void setFlagFromScript(const std::string& flag, const std::string& source)
     {
-        flags[flag] = FlagData::MakeFlagFromLogicBlock<T>(logicBlock);
+        flags[flag] = FlagData::MakeFlagFromScript<T>(source);
     }
 
     void setTemplateFlag(const std::string& flag, const std::string& text)
@@ -800,15 +800,15 @@ public:
     }
 
     template <typename T>
-    void setFlagFromScript(const std::string& flag, const std::string& scriptName)
+    void setFlagFromLua(const std::string& flag, const std::string& scriptName)
     {
-        flags[flag] = FlagData::MakeFlagFromScript<T>(scriptName);
+        flags[flag] = FlagData::MakeFlagFromLua<T>(scriptName);
     }
 
     template <typename T>
-    void setFlag(const std::string& flag, const ScriptNameWrapper& value)
+    void setFlag(const std::string& flag, const LuaNameWrapper& value)
     {
-        flags[flag] = FlagData::MakeFlagFromScript<T>(value.scriptName);
+        flags[flag] = FlagData::MakeFlagFromLua<T>(value.scriptName);
     }
 
     void setFlag(const std::string& flag, FlagDataPtr value)
@@ -834,17 +834,17 @@ public:
     {
         std::vector<std::pair<std::string, Flag>> result;
         for (const auto& pair : flags) {
-            if (!pair.second->isScripted)
+            if (!pair.second->isLua)
                 result.push_back(pair);
         }
         return result;
     }
 
-    std::vector<std::pair<std::string, Flag>> getAllScriptedFlags() const
+    std::vector<std::pair<std::string, Flag>> getAllLuaFlags() const
     {
         std::vector<std::pair<std::string, Flag>> result;
         for (const auto& pair : flags) {
-            if (pair.second->isScripted)
+            if (pair.second->isLua)
                 result.push_back(pair);
         }
         return result;
@@ -866,7 +866,7 @@ struct FlagOperator
     static void BindAll();
 };
 
-struct LogicFlag;
+struct ScriptFlag;
 
 constexpr u16 castBit(FlagData::Type t) { return u16(1u << t); }
 
@@ -886,7 +886,7 @@ struct FlagCasts {
     static constexpr bool allowed(FlagData::Type from, FlagData::Type to) { return from < FlagData::NONE && to < FlagData::NONE && (targets[from] & castBit(to)); }
 };
 
-class LogicBlock {
+class VulpineScript {
 public:
     struct Value {
         struct SharedString {
@@ -1041,7 +1041,7 @@ public:
         vec4 toVector(FlagData::Type target) const;
     };
 
-    static_assert(sizeof(Value) == 16, "LogicBlock::Value must stay 16 bytes");
+    static_assert(sizeof(Value) == 16, "VulpineScript::Value must stay 16 bytes");
 
     struct OwnedValue {
         FlagData::Type type = FlagData::NONE;
@@ -1102,7 +1102,7 @@ public:
         bool typeChecked = false;
         bool overloaded = false;
 
-        friend class LogicBlock;
+        friend class VulpineScript;
 
     public:
         typedef std::function<Value(const Arguments&)> FuncType;
@@ -1170,7 +1170,7 @@ public:
 
     static constexpr int MAX_TEMPLATE_DEPTH = 8;
     static constexpr size_t INLINE_ARGUMENTS = 4;
-    static constexpr int MAX_LOGIC_FLAG_DEPTH = 64;
+    static constexpr int MAX_SCRIPT_FLAG_DEPTH = 64;
 
     struct ContextKey {
         const std::string* name = nullptr;
@@ -1565,7 +1565,7 @@ private:
 
 public:
 
-    class LogicBytecode {
+    class Bytecode {
     public:
         enum Opcode : u8
         {
@@ -1732,21 +1732,21 @@ public:
 
         bool isValid() const { return valid; }
         const std::string& getSource() const { return source; }
-        const LogicBytecode* getBytecode() const { return root ? nullptr : &bytecode; }
+        const Bytecode* getBytecode() const { return root ? nullptr : &bytecode; }
 
         FlagDataPtr evaluate(bool* success = nullptr, std::string* fileName = nullptr) const;
         Value evaluateValue(bool* success = nullptr, std::string* fileName = nullptr) const;
         OwnedValue evaluateOwned(bool* success = nullptr, std::string* fileName = nullptr) const;
 
     private:
-        friend class LogicBlock;
+        friend class VulpineScript;
 
         Expression() = default;
 
         std::string source;
-        LogicOriginPtr origin;
+        ScriptOriginPtr origin;
         OperationNodePtr root;
-        LogicBytecode bytecode;
+        Bytecode bytecode;
         bool valid = false;
     };
 
@@ -1768,7 +1768,7 @@ public:
 
     static std::string expand(const std::string& text, std::string* filename = nullptr);
 
-    static std::string expandTemplate(const std::string& text, const LogicOrigin* origin = nullptr);
+    static std::string expandTemplate(const std::string& text, const ScriptOrigin* origin = nullptr);
 
     static void parse_string(std::string& str, std::string* filename = nullptr);
     static FlagDataPtr parse_substring(const std::string& str, size_t idx_start, size_t idx_end);
@@ -1777,20 +1777,20 @@ public:
     static FlagDataPtr parse_substring_cstr(const char* input, const size_t len, const size_t idx_start, const size_t idx_end);
 };
 
-struct LogicFlag : FlagData {
-    LogicFlag(Type t, const std::string& logic)
+struct ScriptFlag : FlagData {
+    ScriptFlag(Type t, const std::string& logic)
         : FlagData(t, false, true)
         , origin(loadingOrigin())
-        , logicBlock(logic)
+        , source(logic)
     {
     }
 
-    LogicOriginPtr origin;
+    ScriptOriginPtr origin;
 
-    std::string getLogicBlock() const;
-    void setLogicBlock(const std::string& logic);
+    std::string getSource() const;
+    void setSource(const std::string& logic);
 
-    LogicBlock::Value evaluateValue();
+    VulpineScript::Value evaluateValue();
 
     int raw_int() override { return evaluateValue().asInt(); }
     float raw_float() override { return evaluateValue().asFloat(); }
@@ -1801,38 +1801,38 @@ private:
     static inline std::mutex compileMutex;
     static inline thread_local int depth = 0;
 
-    std::string logicBlock;
-    std::atomic<const LogicBlock::Expression*> expression { nullptr };
-    std::vector<std::shared_ptr<const LogicBlock::Expression>> compiled;
+    std::string source;
+    std::atomic<const VulpineScript::Expression*> expression { nullptr };
+    std::vector<std::shared_ptr<const VulpineScript::Expression>> compiled;
 
-    const LogicBlock::Expression* getExpression();
-    LogicBlock::Value evaluateChecked();
+    const VulpineScript::Expression* getExpression();
+    VulpineScript::Value evaluateChecked();
 };
 
-struct IntLogicFlag : LogicFlag {
-    IntLogicFlag(const std::string& logic)
-        : LogicFlag(INT, logic)
+struct IntScriptFlag : ScriptFlag {
+    IntScriptFlag(const std::string& logic)
+        : ScriptFlag(INT, logic)
     {
     }
 };
 
-struct FloatLogicFlag : LogicFlag {
-    FloatLogicFlag(const std::string& logic)
-        : LogicFlag(FLOAT, logic)
+struct FloatScriptFlag : ScriptFlag {
+    FloatScriptFlag(const std::string& logic)
+        : ScriptFlag(FLOAT, logic)
     {
     }
 };
 
-struct StrLogicFlag : LogicFlag {
-    StrLogicFlag(const std::string& logic)
-        : LogicFlag(STRING, logic)
+struct StrScriptFlag : ScriptFlag {
+    StrScriptFlag(const std::string& logic)
+        : ScriptFlag(STRING, logic)
     {
     }
 };
 
-struct BoolLogicFlag : LogicFlag {
-    BoolLogicFlag(const std::string& logic)
-        : LogicFlag(BOOL, logic)
+struct BoolScriptFlag : ScriptFlag {
+    BoolScriptFlag(const std::string& logic)
+        : ScriptFlag(BOOL, logic)
     {
     }
 };

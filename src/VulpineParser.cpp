@@ -60,7 +60,7 @@ void VulpineTextBuff::parseFlagsScripting()
 
     if(!logicParsed)
     {
-        LogicBlock::parse_string_cstr(&data, size, size, &source);
+        VulpineScript::parse_string_cstr(&data, size, size, &source);
         logicParsed = true;
     }
 }

@@ -39,7 +39,7 @@ static const char* memberKindName(VulpineBind<FlagOperator>::Branching::Kind kin
     }
 }
 
-void LogicBlock::dumpDeclarations(nlohmann::json& out)
+void VulpineScript::dumpDeclarations(nlohmann::json& out)
 {
     out["languageVersion"] = FLAGS_LANGUAGE_VERSION;
     nlohmann::json functionList = nlohmann::json::array();

@@ -21,65 +21,65 @@
 #endif
 
 thread_local ErrorInfos vError;
-LogicOriginPtr& loadingOrigin()
+ScriptOriginPtr& loadingOrigin()
 {
-    thread_local LogicOriginPtr origin;
+    thread_local ScriptOriginPtr origin;
     return origin;
 }
 
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<int>(const std::string& scriptName);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromLua<int>(const std::string& scriptName);
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<float>(const std::string& scriptName);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromLua<float>(const std::string& scriptName);
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<std::string>(const std::string& scriptName);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromLua<std::string>(const std::string& scriptName);
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<bool>(const std::string& scriptName);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromLua<bool>(const std::string& scriptName);
 
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromLogicBlock<int>(const std::string& logicBlock);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<int>(const std::string& source);
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromLogicBlock<float>(const std::string& logicBlock);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<float>(const std::string& source);
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromLogicBlock<std::string>(const std::string& logicBlock);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<std::string>(const std::string& source);
 template <>
-std::shared_ptr<FlagData> FlagData::MakeFlagFromLogicBlock<bool>(const std::string& logicBlock);
+std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<bool>(const std::string& source);
 
 template <>
-FlagData& FlagData::operator= <int>(const ScriptNameWrapper& v);
+FlagData& FlagData::operator= <int>(const LuaNameWrapper& v);
 template <>
-FlagData& FlagData::operator= <float>(const ScriptNameWrapper& v);
+FlagData& FlagData::operator= <float>(const LuaNameWrapper& v);
 template <>
-FlagData& FlagData::operator= <std::string>(const ScriptNameWrapper& v);
+FlagData& FlagData::operator= <std::string>(const LuaNameWrapper& v);
 template <>
-FlagData& FlagData::operator= <bool>(const ScriptNameWrapper& v);
+FlagData& FlagData::operator= <bool>(const LuaNameWrapper& v);
 
 template <>
-Flag& Flag::operator= <int>(const ScriptNameWrapper& v)
+Flag& Flag::operator= <int>(const LuaNameWrapper& v)
 {
-    setData(FlagData::MakeFlagFromScript<int>(v.scriptName));
+    setData(FlagData::MakeFlagFromLua<int>(v.scriptName));
 
     return *this;
 }
 
 template <>
-Flag& Flag::operator= <float>(const ScriptNameWrapper& v)
+Flag& Flag::operator= <float>(const LuaNameWrapper& v)
 {
-    setData(FlagData::MakeFlagFromScript<float>(v.scriptName));
+    setData(FlagData::MakeFlagFromLua<float>(v.scriptName));
     return *this;
 }
 
 template <>
-Flag& Flag::operator= <std::string>(const ScriptNameWrapper& v)
+Flag& Flag::operator= <std::string>(const LuaNameWrapper& v)
 {
-    setData(FlagData::MakeFlagFromScript<std::string>(v.scriptName));
+    setData(FlagData::MakeFlagFromLua<std::string>(v.scriptName));
     return *this;
 }
 
 template <>
-Flag& Flag::operator= <bool>(const ScriptNameWrapper& v)
+Flag& Flag::operator= <bool>(const LuaNameWrapper& v)
 {
-    setData(FlagData::MakeFlagFromScript<bool>(v.scriptName));
+    setData(FlagData::MakeFlagFromLua<bool>(v.scriptName));
     return *this;
 }
 
@@ -123,8 +123,8 @@ FlagDataPtr FlagData::MakeFlag(const EntityRef& value) {
     return std::make_shared<EntityFlag>(value);
 }
 
-FlagDataPtr FlagData::MakeLogicFlag(Type type, const std::string& logicBlock) {
-    return std::make_shared<LogicFlag>(type, logicBlock);
+FlagDataPtr FlagData::MakeScriptFlag(Type type, const std::string& source) {
+    return std::make_shared<ScriptFlag>(type, source);
 }
 
 FlagDataPtr FlagData::MakeTemplateFlag(const std::string& text) {
@@ -132,68 +132,68 @@ FlagDataPtr FlagData::MakeTemplateFlag(const std::string& text) {
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<int>(const std::string& scriptName) {
-    return std::make_shared<IntScriptFlag>(scriptName);
+FlagDataPtr FlagData::MakeFlagFromLua<int>(const std::string& scriptName) {
+    return std::make_shared<IntLuaFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<float>(const std::string& scriptName) {
-    return std::make_shared<FloatScriptFlag>(scriptName);
+FlagDataPtr FlagData::MakeFlagFromLua<float>(const std::string& scriptName) {
+    return std::make_shared<FloatLuaFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<std::string>(const std::string& scriptName) {
-    return std::make_shared<StrScriptFlag>(scriptName);
+FlagDataPtr FlagData::MakeFlagFromLua<std::string>(const std::string& scriptName) {
+    return std::make_shared<StrLuaFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<bool>(const std::string& scriptName) {
-    return std::make_shared<BoolScriptFlag>(scriptName);
+FlagDataPtr FlagData::MakeFlagFromLua<bool>(const std::string& scriptName) {
+    return std::make_shared<BoolLuaFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<vec2>(const std::string& scriptName) {
+FlagDataPtr FlagData::MakeFlagFromLua<vec2>(const std::string& scriptName) {
     return std::make_shared<Vec2ScriptFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<vec3>(const std::string& scriptName) {
+FlagDataPtr FlagData::MakeFlagFromLua<vec3>(const std::string& scriptName) {
     return std::make_shared<Vec3ScriptFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<vec4>(const std::string& scriptName) {
+FlagDataPtr FlagData::MakeFlagFromLua<vec4>(const std::string& scriptName) {
     return std::make_shared<Vec4ScriptFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromScript<quat>(const std::string& scriptName) {
-    return std::make_shared<QuatScriptFlag>(scriptName);
+FlagDataPtr FlagData::MakeFlagFromLua<quat>(const std::string& scriptName) {
+    return std::make_shared<QuatLuaFlag>(scriptName);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromLogicBlock<int>(const std::string& logicBlock) {
-    return std::make_shared<IntLogicFlag>(logicBlock);
+FlagDataPtr FlagData::MakeFlagFromScript<int>(const std::string& source) {
+    return std::make_shared<IntScriptFlag>(source);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromLogicBlock<float>(const std::string& logicBlock) {
-    return std::make_shared<FloatLogicFlag>(logicBlock);
+FlagDataPtr FlagData::MakeFlagFromScript<float>(const std::string& source) {
+    return std::make_shared<FloatScriptFlag>(source);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromLogicBlock<std::string>(const std::string& logicBlock) {
-    return std::make_shared<StrLogicFlag>(logicBlock);
+FlagDataPtr FlagData::MakeFlagFromScript<std::string>(const std::string& source) {
+    return std::make_shared<StrScriptFlag>(source);
 }
 
 template <>
-FlagDataPtr FlagData::MakeFlagFromLogicBlock<bool>(const std::string& logicBlock) {
-    return std::make_shared<BoolLogicFlag>(logicBlock);
+FlagDataPtr FlagData::MakeFlagFromScript<bool>(const std::string& source) {
+    return std::make_shared<BoolScriptFlag>(source);
 }
 
 std::string StrTemplateFlag::raw_string()
 {
-    return LogicBlock::expandTemplate(value, origin.get());
+    return VulpineScript::expandTemplate(value, origin.get());
 }
 
 int StrTemplateFlag::raw_int()
@@ -361,13 +361,13 @@ FlagData& FlagData::operator=(int v)
         return *this;
     }
 
-    if(isScripted) {
-        WARNING_MESSAGE("Can't assign int to scripted Flag");
+    if(isLua) {
+        WARNING_MESSAGE("Can't assign int to Lua Flag");
         return *this;
     }
 
-    if(isLogicBlock) {
-        WARNING_MESSAGE("Can't assign int to logic block Flag");
+    if(isScript) {
+        WARNING_MESSAGE("Can't assign int to script Flag");
         return *this;
     }
 
@@ -383,13 +383,13 @@ FlagData& FlagData::operator=(float v)
         return *this;
     }
 
-    if(isScripted) {
-        WARNING_MESSAGE("Can't assign float to scripted Flag");
+    if(isLua) {
+        WARNING_MESSAGE("Can't assign float to Lua Flag");
         return *this;
     }
 
-    if(isLogicBlock) {
-        WARNING_MESSAGE("Can't assign float to logic block Flag");
+    if(isScript) {
+        WARNING_MESSAGE("Can't assign float to script Flag");
         return *this;
     }
 
@@ -405,13 +405,13 @@ FlagData& FlagData::operator=(const std::string& v)
         return *this;
     }
 
-    if(isScripted) {
-        WARNING_MESSAGE("Can't assign string to scripted Flag");
+    if(isLua) {
+        WARNING_MESSAGE("Can't assign string to Lua Flag");
         return *this;
     }
 
-    if(isLogicBlock) {
-        WARNING_MESSAGE("Can't assign string to logic block Flag");
+    if(isScript) {
+        WARNING_MESSAGE("Can't assign string to script Flag");
         return *this;
     }
 
@@ -433,13 +433,13 @@ FlagData& FlagData::operator=(bool v)
         return *this;
     }
 
-    if(isScripted) {
-        WARNING_MESSAGE("Can't assign bool to scripted Flag");
+    if(isLua) {
+        WARNING_MESSAGE("Can't assign bool to Lua Flag");
         return *this;
     }
 
-    if(isLogicBlock) {
-        WARNING_MESSAGE("Can't assign bool to logic block Flag");
+    if(isScript) {
+        WARNING_MESSAGE("Can't assign bool to script Flag");
         return *this;
     }
 
@@ -502,70 +502,70 @@ FlagData& FlagData::operator=(EntityRef v)
 }
 
 template <>
-FlagData& FlagData::operator=<int>(const ScriptNameWrapper& v)
+FlagData& FlagData::operator=<int>(const LuaNameWrapper& v)
 {
     if(type != INT) {
-        WARNING_MESSAGE("Can't assign scripted int to non-int Flag");
+        WARNING_MESSAGE("Can't assign Lua int to non-int Flag");
         return *this;
     }
 
-    if(!isScripted) {
-        WARNING_MESSAGE("Can't assign scripted int to non-scripted Flag");
+    if(!isLua) {
+        WARNING_MESSAGE("Can't assign Lua int to non-Lua Flag");
         return *this;
     }
 
-    static_cast<IntScriptFlag*>(this)->luaScriptName = v.scriptName;
+    static_cast<IntLuaFlag*>(this)->luaScriptName = v.scriptName;
     return *this;
 }
 
 template <>
-FlagData& FlagData::operator=<float>(const ScriptNameWrapper& v)
+FlagData& FlagData::operator=<float>(const LuaNameWrapper& v)
 {
     if(type != FLOAT) {
-        WARNING_MESSAGE("Can't assign scripted float to non-float Flag");
+        WARNING_MESSAGE("Can't assign Lua float to non-float Flag");
         return *this;
     }
 
-    if(!isScripted) {
-        WARNING_MESSAGE("Can't assign scripted float to non-scripted Flag");
+    if(!isLua) {
+        WARNING_MESSAGE("Can't assign Lua float to non-Lua Flag");
         return *this;
     }
 
-    static_cast<FloatScriptFlag*>(this)->luaScriptName = v.scriptName;
+    static_cast<FloatLuaFlag*>(this)->luaScriptName = v.scriptName;
     return *this;
 }
 
 template <>
-FlagData& FlagData::operator=<std::string>(const ScriptNameWrapper& v)
+FlagData& FlagData::operator=<std::string>(const LuaNameWrapper& v)
 {
     if(type != STRING) {
-        WARNING_MESSAGE("Can't assign scripted string to non-string Flag");
+        WARNING_MESSAGE("Can't assign Lua string to non-string Flag");
         return *this;
     }
 
-    if(!isScripted) {
-        WARNING_MESSAGE("Can't assign scripted string to non-scripted Flag");
+    if(!isLua) {
+        WARNING_MESSAGE("Can't assign Lua string to non-Lua Flag");
         return *this;
     }
 
-    static_cast<StrScriptFlag*>(this)->luaScriptName = v.scriptName;
+    static_cast<StrLuaFlag*>(this)->luaScriptName = v.scriptName;
     return *this;
 }
 
 template <>
-FlagData& FlagData::operator=<bool>(const ScriptNameWrapper& v)
+FlagData& FlagData::operator=<bool>(const LuaNameWrapper& v)
 {
     if(type != BOOL) {
-        WARNING_MESSAGE("Can't assign scripted bool to non-bool Flag");
+        WARNING_MESSAGE("Can't assign Lua bool to non-bool Flag");
         return *this;
     }
 
-    if(!isScripted) {
-        WARNING_MESSAGE("Can't assign scripted bool to non-scripted Flag");
+    if(!isLua) {
+        WARNING_MESSAGE("Can't assign Lua bool to non-Lua Flag");
         return *this;
     }
 
-    static_cast<BoolScriptFlag*>(this)->luaScriptName = v.scriptName;
+    static_cast<BoolLuaFlag*>(this)->luaScriptName = v.scriptName;
     return *this;
 }
 
@@ -626,9 +626,9 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
 
                     s = "template \"" + pair.first + "\" \"" + static_cast<StrTemplateFlag*>(pair.second.flag.get())->value.get() + "\"";
                 }
-                else if (pair.second->isLogicBlock)
+                else if (pair.second->isScript)
                 {
-                    s = pair.second->typeToString() + " \"" + pair.first + "\" \"$(" + static_cast<LogicFlag*>(pair.second.flag.get())->getLogicBlock() + ")\"";
+                    s = pair.second->typeToString() + " \"" + pair.first + "\" \"$(" + static_cast<ScriptFlag*>(pair.second.flag.get())->getSource() + ")\"";
                 }
                 else if (pair.second->type == FlagData::ENTITY) {
                     if (data.writeAsSaveFileMode)
@@ -651,14 +651,14 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
 
         if(!data.writeAsSaveFileMode)
         {
-            std::vector<std::pair<std::string, Flag>> scriptFlags = data.getAllFlags();
+            std::vector<std::pair<std::string, Flag>> luaFlags = data.getAllFlags();
             out->Entry();
-            out->write("ScriptFlags", sizeof("ScriptFlags") - 1);
+            out->write("LuaFlags", sizeof("LuaFlags") - 1);
             out->Tabulate();
-                for (const auto& pair : scriptFlags) {
-                    if (pair.second->isScripted) {
+                for (const auto& pair : luaFlags) {
+                    if (pair.second->isLua) {
                         out->Entry();
-                        std::string s = "\"" + pair.second->typeToString() + "\" \"" + pair.first + "\" \"" + ((ScriptFlagBase*)(pair.second.flag.get()))->luaScriptName + "\"";
+                        std::string s = "\"" + pair.second->typeToString() + "\" \"" + pair.first + "\" \"" + ((LuaFlagBase*)(pair.second.flag.get()))->luaScriptName + "\"";
                         out->write(CONST_STRING_SIZED(s));
                     }
                 }
@@ -758,14 +758,14 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
     const std::string stem = std::filesystem::path(source).stem().string();
     size_t scanned = 0;
     int line = 1;
-    auto originOf = [&](const char* token) -> LogicOriginPtr {
+    auto originOf = [&](const char* token) -> ScriptOriginPtr {
         if (!buff->data || token < buff->data || token > buff->data + buff->getSize())
             return nullptr;
         size_t offset = size_t(token - buff->data);
         for (; scanned < offset; scanned++)
             if (buff->originalData[scanned] == '\n')
                 line++;
-        return std::make_shared<LogicOrigin>(LogicOrigin { source, line });
+        return std::make_shared<ScriptOrigin>(ScriptOrigin { source, line });
     };
 
     // buff->read();
@@ -788,7 +788,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 if (strcmp(typeStr, "TEMPLATE") == 0) {
                     std::string templateName = expandFileSymbolInName(buff->read(), stem);
                     const char* templateText = buff->read();
-                    LogicOriginScope origin(originOf(templateText));
+                    ScriptOriginScope origin(originOf(templateText));
                     data.setTemplateFlag(templateName, expandFileSymbolInTemplate(templateText, stem));
                     continue;
                 }
@@ -808,25 +808,25 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     valueStr = "";
                 else
                     buff->read();
-                bool isLogicBlock = false;
-                std::string logicBlockStr;
-                LogicOriginScope origin(nullptr);
+                bool isScript = false;
+                std::string expressionStr;
+                ScriptOriginScope origin(nullptr);
                 if (valueStr[0] == '$' && valueStr[1] == '(')
                 {
                     loadingOrigin() = originOf(valueStr);
-                    isLogicBlock = true;
-                    logicBlockStr = std::string(valueStr);
+                    isScript = true;
+                    expressionStr = std::string(valueStr);
 
-                    // remove $() from logicBlockStr
-                    logicBlockStr = expandFileSymbol(std::string_view(logicBlockStr).substr(2, logicBlockStr.length() - 3), stem);
+                    // remove $() from expressionStr
+                    expressionStr = expandFileSymbol(std::string_view(expressionStr).substr(2, expressionStr.length() - 3), stem);
                 }
 
                 switch (type) {
                     case FlagData::INT:
                     {
-                        if (isLogicBlock)
+                        if (isScript)
                         {
-                            data.setFlagFromLogicBlock<int>(name, logicBlockStr);
+                            data.setFlagFromScript<int>(name, expressionStr);
                             break;
                         }
 
@@ -841,9 +841,9 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     }
                     case FlagData::FLOAT:
                     {
-                        if (isLogicBlock)
+                        if (isScript)
                         {
-                            data.setFlagFromLogicBlock<float>(name, logicBlockStr);
+                            data.setFlagFromScript<float>(name, expressionStr);
                             break;
                         }
 
@@ -857,18 +857,18 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                         break;
                     }
                     case FlagData::STRING:
-                        if (isLogicBlock)
+                        if (isScript)
                         {
-                            data.setFlagFromLogicBlock<std::string>(name, logicBlockStr);
+                            data.setFlagFromScript<std::string>(name, expressionStr);
                             break;
                         }
 
                         data.setFlag<std::string>(name, std::string(valueStr));
                         break;
                     case FlagData::BOOL:
-                        if (isLogicBlock)
+                        if (isScript)
                         {
-                            data.setFlagFromLogicBlock<bool>(name, logicBlockStr);
+                            data.setFlagFromScript<bool>(name, expressionStr);
                             break;
                         }
                         data.setFlag<bool>(name, FastTextParser::read<bool>(valueStr));
@@ -878,9 +878,9 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     case FlagData::VEC4:
                     case FlagData::QUAT:
                     {
-                        if (isLogicBlock)
+                        if (isScript)
                         {
-                            data.setFlag(name, FlagData::MakeLogicFlag(type, logicBlockStr));
+                            data.setFlag(name, FlagData::MakeScriptFlag(type, expressionStr));
                             break;
                         }
                         float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -903,9 +903,9 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                         break;
                     }
                     case FlagData::ENTITY:
-                        if (isLogicBlock)
+                        if (isScript)
                         {
-                            data.setFlag(name, FlagData::MakeLogicFlag(type, logicBlockStr));
+                            data.setFlag(name, FlagData::MakeScriptFlag(type, expressionStr));
                             break;
                         }
                         if (valueStr[0] != '\0' && strcmp(valueStr, "null") != 0)
@@ -935,13 +935,13 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     expressionToken = buff->read();
                     expression = expressionToken;
                 }
-                LogicOriginScope origin(originOf(expressionToken));
+                ScriptOriginScope origin(originOf(expressionToken));
                 if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
                     expression = expandFileSymbol(std::string_view(expression).substr(2, expression.size() - 3), stem);
                 if (!Flags::addHook(hookName, target, expression, priority))
                     WARNING_MESSAGE("Invalid expression in hook '" + hookName + "'");
             }
-        } else if (strcmp(member, "ScriptFlags") == 0) {
+        } else if (strcmp(member, "LuaFlags") == 0 || strcmp(member, "ScriptFlags") == 0) {
             while (NEW_VALUE) {
                 const char* typeStr = buff->read();
                 str2upper((char*)typeStr);
@@ -957,28 +957,28 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
 
                 switch (type) {
                     case FlagData::INT:
-                        data.setFlagFromScript<int>(name, std::string(scriptName));
+                        data.setFlagFromLua<int>(name, std::string(scriptName));
                         break;
                     case FlagData::FLOAT:
-                        data.setFlagFromScript<float>(name, std::string(scriptName));
+                        data.setFlagFromLua<float>(name, std::string(scriptName));
                         break;
                     case FlagData::STRING:
-                        data.setFlagFromScript<std::string>(name, std::string(scriptName));
+                        data.setFlagFromLua<std::string>(name, std::string(scriptName));
                         break;
                     case FlagData::BOOL:
-                        data.setFlagFromScript<bool>(name, std::string(scriptName));
+                        data.setFlagFromLua<bool>(name, std::string(scriptName));
                         break;
                     case FlagData::VEC2:
-                        data.setFlagFromScript<vec2>(name, std::string(scriptName));
+                        data.setFlagFromLua<vec2>(name, std::string(scriptName));
                         break;
                     case FlagData::VEC3:
-                        data.setFlagFromScript<vec3>(name, std::string(scriptName));
+                        data.setFlagFromLua<vec3>(name, std::string(scriptName));
                         break;
                     case FlagData::VEC4:
-                        data.setFlagFromScript<vec4>(name, std::string(scriptName));
+                        data.setFlagFromLua<vec4>(name, std::string(scriptName));
                         break;
                     case FlagData::QUAT:
-                        data.setFlagFromScript<quat>(name, std::string(scriptName));
+                        data.setFlagFromLua<quat>(name, std::string(scriptName));
                         break;
                     default:
                         WARNING_MESSAGE("Unsupported flag type: " + std::string(typeStr));
@@ -1155,49 +1155,49 @@ Flag& Flag::operator=(const Flag& other)
 
 FlagDataPtr FlagData::clone()
 {
-    if (isScripted)
+    if (isLua)
     {
         switch (type) {
             case INT:
-                return FlagData::MakeFlagFromScript<int>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<int>(((LuaFlagBase*)this)->luaScriptName);
             case FLOAT:
-                return FlagData::MakeFlagFromScript<float>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<float>(((LuaFlagBase*)this)->luaScriptName);
             case STRING:
-                return FlagData::MakeFlagFromScript<std::string>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<std::string>(((LuaFlagBase*)this)->luaScriptName);
             case BOOL:
-                return FlagData::MakeFlagFromScript<bool>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<bool>(((LuaFlagBase*)this)->luaScriptName);
             case VEC2:
-                return FlagData::MakeFlagFromScript<vec2>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<vec2>(((LuaFlagBase*)this)->luaScriptName);
             case VEC3:
-                return FlagData::MakeFlagFromScript<vec3>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<vec3>(((LuaFlagBase*)this)->luaScriptName);
             case VEC4:
-                return FlagData::MakeFlagFromScript<vec4>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<vec4>(((LuaFlagBase*)this)->luaScriptName);
             case QUAT:
-                return FlagData::MakeFlagFromScript<quat>(((ScriptFlagBase*)this)->luaScriptName);
+                return FlagData::MakeFlagFromLua<quat>(((LuaFlagBase*)this)->luaScriptName);
             default:
                 WARNING_MESSAGE("Unsupported flag type for cloning");
                 return nullptr;
         }
     }
-    else if (isLogicBlock)
+    else if (isScript)
     {
-        LogicOriginScope scope(static_cast<LogicFlag*>(this)->origin);
+        ScriptOriginScope scope(static_cast<ScriptFlag*>(this)->origin);
         switch (type) {
             case INT:
-                return FlagData::MakeFlagFromLogicBlock<int>(static_cast<LogicFlag*>(this)->getLogicBlock());
+                return FlagData::MakeFlagFromScript<int>(static_cast<ScriptFlag*>(this)->getSource());
             case FLOAT:
-                return FlagData::MakeFlagFromLogicBlock<float>(static_cast<LogicFlag*>(this)->getLogicBlock());
+                return FlagData::MakeFlagFromScript<float>(static_cast<ScriptFlag*>(this)->getSource());
             case STRING:
-                return FlagData::MakeFlagFromLogicBlock<std::string>(static_cast<LogicFlag*>(this)->getLogicBlock());
+                return FlagData::MakeFlagFromScript<std::string>(static_cast<ScriptFlag*>(this)->getSource());
             case BOOL:
-                return FlagData::MakeFlagFromLogicBlock<bool>(static_cast<LogicFlag*>(this)->getLogicBlock());
+                return FlagData::MakeFlagFromScript<bool>(static_cast<ScriptFlag*>(this)->getSource());
             default:
-                return FlagData::MakeLogicFlag(type, static_cast<LogicFlag*>(this)->getLogicBlock());
+                return FlagData::MakeScriptFlag(type, static_cast<ScriptFlag*>(this)->getSource());
         }
     }
     else if (isTemplate)
     {
-        LogicOriginScope scope(static_cast<StrTemplateFlag*>(this)->origin);
+        ScriptOriginScope scope(static_cast<StrTemplateFlag*>(this)->origin);
         return FlagData::MakeTemplateFlag(static_cast<StrTemplateFlag*>(this)->value);
     }
     else {
@@ -1244,13 +1244,13 @@ struct LazyErrorScope {
     bool prepared = false;
     ErrorInfos::ErrorType errorType;
     std::string* fileName;
-    const LogicOrigin* origin;
+    const ScriptOrigin* origin;
     const char* lineContent;
     int lineNumber;
     std::string* messageExtra;
-    const LogicOrigin* contentOrigin;
+    const ScriptOrigin* contentOrigin;
 
-    LazyErrorScope(const char* text, std::string* fileName, const LogicOrigin* contentOrigin);
+    LazyErrorScope(const char* text, std::string* fileName, const ScriptOrigin* contentOrigin);
     ~LazyErrorScope();
     LazyErrorScope(const LazyErrorScope&) = delete;
     LazyErrorScope& operator=(const LazyErrorScope&) = delete;
@@ -1258,7 +1258,7 @@ struct LazyErrorScope {
 
 thread_local LazyErrorScope* lazyErrorScope = nullptr;
 
-[[gnu::always_inline]] inline LazyErrorScope::LazyErrorScope(const char* text, std::string* name, const LogicOrigin* textOrigin)
+[[gnu::always_inline]] inline LazyErrorScope::LazyErrorScope(const char* text, std::string* name, const ScriptOrigin* textOrigin)
     : content(text)
     , file(name)
     , previous(lazyErrorScope)
@@ -1311,7 +1311,7 @@ void prepareErrorContext()
     vError.messageExtra = nullptr;
 }
 
-ErrorContextScope::ErrorContextScope(const char* content, std::string* file, const LogicOrigin* contentOrigin)
+ErrorContextScope::ErrorContextScope(const char* content, std::string* file, const ScriptOrigin* contentOrigin)
     : success(vError.success)
     , errorType(vError.errorType)
     , fileName(vError.fileName)
@@ -1538,7 +1538,7 @@ bool runTrackingErrors(F&& f)
 }
 
 template <typename F>
-[[gnu::always_inline]] inline bool runInLazyContext(const char* text, std::string* fileName, const LogicOrigin* origin, F&& f)
+[[gnu::always_inline]] inline bool runInLazyContext(const char* text, std::string* fileName, const ScriptOrigin* origin, F&& f)
 {
     bool ok;
     {
@@ -1552,7 +1552,7 @@ template <typename F>
 }
 
 template <typename F>
-bool runInContext(const char* text, std::string* fileName, F&& f, const LogicOrigin* origin = nullptr)
+bool runInContext(const char* text, std::string* fileName, F&& f, const ScriptOrigin* origin = nullptr)
 {
     bool ok;
     {
@@ -1579,7 +1579,7 @@ bool runSilently(F&& f)
 
 }
 
-LogicBlock::Function::FuncType LogicBlock::Function::adaptLegacy(LegacyFuncType legacy)
+VulpineScript::Function::FuncType VulpineScript::Function::adaptLegacy(LegacyFuncType legacy)
 {
     return [legacy = std::move(legacy)](const Arguments& args) -> Value {
         std::vector<FlagDataPtr> flags;
@@ -1591,7 +1591,7 @@ LogicBlock::Function::FuncType LogicBlock::Function::adaptLegacy(LegacyFuncType 
     };
 }
 
-std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& args, const std::vector<std::pair<int, int>>& argumentStringOffsets) const
+std::optional<VulpineScript::Value> VulpineScript::Function::call(const Arguments& args, const std::vector<std::pair<int, int>>& argumentStringOffsets) const
 {
     if (!typeChecked)
         return func(args);
@@ -1635,7 +1635,7 @@ std::optional<LogicBlock::Value> LogicBlock::Function::call(const Arguments& arg
     return func(args);
 }
 
-void LogicBlock::registerFunction(const Function& function)
+void VulpineScript::registerFunction(const Function& function)
 {
     functionGeneration.fetch_add(1, std::memory_order_acq_rel);
     std::vector<Function>& overloads = functions[function.getName()];
@@ -1660,7 +1660,7 @@ void LogicBlock::registerFunction(const Function& function)
     }
 }
 
-const LogicBlock::Function* LogicBlock::findFunction(const std::string& name, size_t argCount)
+const VulpineScript::Function* VulpineScript::findFunction(const std::string& name, size_t argCount)
 {
     auto it = functions.find(name);
     if (it == functions.end())
@@ -1676,8 +1676,8 @@ const LogicBlock::Function* LogicBlock::findFunction(const std::string& name, si
     return untyped;
 }
 
-using Value = LogicBlock::Value;
-using OwnedValue = LogicBlock::OwnedValue;
+using Value = VulpineScript::Value;
+using OwnedValue = VulpineScript::OwnedValue;
 
 namespace {
 
@@ -2030,20 +2030,20 @@ ContextNames& contextNames()
 
 }
 
-LogicBlock::ContextKey LogicBlock::contextKey(std::string_view name)
+VulpineScript::ContextKey VulpineScript::contextKey(std::string_view name)
 {
     ContextNames& names = contextNames();
     std::lock_guard<std::mutex> lock(names.mutex);
     return { &*names.names.emplace(name).first };
 }
 
-LogicBlock::ContextKey LogicBlock::ectxKey()
+VulpineScript::ContextKey VulpineScript::ectxKey()
 {
     static const ContextKey key = contextKey("ectx");
     return key;
 }
 
-EntityRef* LogicBlock::ContextScope::reserve(size_t n)
+EntityRef* VulpineScript::ContextScope::reserve(size_t n)
 {
     if (n <= INLINE_REFS)
         return inlineRefs;
@@ -2051,19 +2051,19 @@ EntityRef* LogicBlock::ContextScope::reserve(size_t n)
     return heapRefs.get();
 }
 
-void LogicBlock::ContextScope::push(ContextKey key, EntityRef* ref)
+void VulpineScript::ContextScope::push(ContextKey key, EntityRef* ref)
 {
     pushContext(key.name, ref);
     count++;
 }
 
-LogicBlock::ContextScope::ContextScope(EntityRef ectx)
+VulpineScript::ContextScope::ContextScope(EntityRef ectx)
 {
     inlineRefs[0] = std::move(ectx);
     push(ectxKey(), inlineRefs);
 }
 
-LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<ContextKey, Entry>> entries)
+VulpineScript::ContextScope::ContextScope(std::initializer_list<std::pair<ContextKey, Entry>> entries)
 {
     EntityRef* refs = reserve(entries.size());
     for (const auto& [key, entry] : entries) {
@@ -2072,7 +2072,7 @@ LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<ContextKe
     }
 }
 
-LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<std::string_view, Entry>> entries)
+VulpineScript::ContextScope::ContextScope(std::initializer_list<std::pair<std::string_view, Entry>> entries)
 {
     EntityRef* refs = reserve(entries.size());
     for (const auto& [name, entry] : entries) {
@@ -2081,7 +2081,7 @@ LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<std::stri
     }
 }
 
-LogicBlock::ContextScope::ContextScope(const std::unordered_map<std::string, EntityRef>& entries)
+VulpineScript::ContextScope::ContextScope(const std::unordered_map<std::string, EntityRef>& entries)
 {
     EntityRef* refs = reserve(entries.size());
     for (const auto& [name, ref] : entries) {
@@ -2090,7 +2090,7 @@ LogicBlock::ContextScope::ContextScope(const std::unordered_map<std::string, Ent
     }
 }
 
-LogicBlock::ContextScope::~ContextScope()
+VulpineScript::ContextScope::~ContextScope()
 {
     contextCount -= count;
 }
@@ -2190,7 +2190,7 @@ Value::Value(EntityRef v) : type(FlagData::ENTITY), raw(0)
         e = new (arenaEntitySlot()) EntityRef(std::move(v));
 }
 
-vec4 LogicBlock::Value::toVector(FlagData::Type target) const
+vec4 VulpineScript::Value::toVector(FlagData::Type target) const
 {
     switch (type) {
         case FlagData::INT:
@@ -2221,7 +2221,7 @@ vec4 LogicBlock::Value::toVector(FlagData::Type target) const
     return vec4(0.0f);
 }
 
-quat LogicBlock::Value::asQuat() const
+quat VulpineScript::Value::asQuat() const
 {
     if (type == FlagData::QUAT)
         return *q;
@@ -2234,7 +2234,7 @@ quat LogicBlock::Value::asQuat() const
     return identityQuat;
 }
 
-EntityRef LogicBlock::Value::asEntity() const
+EntityRef VulpineScript::Value::asEntity() const
 {
     if (type == FlagData::ENTITY)
         return e ? *e : EntityRef();
@@ -2242,13 +2242,13 @@ EntityRef LogicBlock::Value::asEntity() const
     return EntityRef();
 }
 
-void LogicBlock::Value::releaseString()
+void VulpineScript::Value::releaseString()
 {
     if (str->refs.fetch_sub(1, std::memory_order_acq_rel) == 1)
         delete str;
 }
 
-int LogicBlock::Value::stringToInt() const
+int VulpineScript::Value::stringToInt() const
 {
     if (type != FlagData::STRING) {
         if (type != FlagData::NONE)
@@ -2263,7 +2263,7 @@ int LogicBlock::Value::stringToInt() const
     }
 }
 
-float LogicBlock::Value::stringToFloat() const
+float VulpineScript::Value::stringToFloat() const
 {
     if (type != FlagData::STRING) {
         if (type != FlagData::NONE)
@@ -2278,7 +2278,7 @@ float LogicBlock::Value::stringToFloat() const
     }
 }
 
-std::string LogicBlock::Value::asString() const
+std::string VulpineScript::Value::asString() const
 {
     switch (type) {
         case FlagData::INT: return std::to_string(i);
@@ -2297,7 +2297,7 @@ std::string LogicBlock::Value::asString() const
     }
 }
 
-LogicBlock::Value LogicBlock::Value::convertTo(FlagData::Type target) const
+VulpineScript::Value VulpineScript::Value::convertTo(FlagData::Type target) const
 {
     if (target == type)
         return *this;
@@ -2315,7 +2315,7 @@ LogicBlock::Value LogicBlock::Value::convertTo(FlagData::Type target) const
     }
 }
 
-FlagDataPtr LogicBlock::Value::toFlag() const
+FlagDataPtr VulpineScript::Value::toFlag() const
 {
     switch (type) {
         case FlagData::INT: return FlagData::MakeFlag(i);
@@ -2373,9 +2373,9 @@ struct FlagHook {
     std::string target;
     std::string group;
     int priority = HookPriority::Default;
-    std::shared_ptr<const LogicBlock::Expression> expression;
-    const LogicBlock::LogicBytecode* nativeCode = nullptr;
-    LogicBlock::LogicBytecode::NativeHook native;
+    std::shared_ptr<const VulpineScript::Expression> expression;
+    const VulpineScript::Bytecode* nativeCode = nullptr;
+    VulpineScript::Bytecode::NativeHook native;
     std::atomic<bool> enabled { true };
 };
 
@@ -2528,22 +2528,22 @@ Value storedValue(FlagData& flag)
     }
 }
 
-Value scriptedVector(FlagData& flag)
+Value luaVector(FlagData& flag)
 {
     switch (flag.type) {
         case FlagData::VEC2: return Value(static_cast<Vec2ScriptFlag&>(flag).get());
         case FlagData::VEC3: return Value(static_cast<Vec3ScriptFlag&>(flag).get());
         case FlagData::VEC4: return Value(static_cast<Vec4ScriptFlag&>(flag).get());
-        default: return Value(static_cast<QuatScriptFlag&>(flag).get());
+        default: return Value(static_cast<QuatLuaFlag&>(flag).get());
     }
 }
 
 Value rawValue(FlagData& flag)
 {
-    if (flag.isLogicBlock)
-        return static_cast<LogicFlag&>(flag).evaluateValue();
-    if (flag.isScripted && FlagData::isVectorType(flag.type))
-        return scriptedVector(flag);
+    if (flag.isScript)
+        return static_cast<ScriptFlag&>(flag).evaluateValue();
+    if (flag.isLua && FlagData::isVectorType(flag.type))
+        return luaVector(flag);
     switch (flag.type) {
         case FlagData::INT: return Value(flag.raw_int());
         case FlagData::FLOAT: return Value(flag.raw_float());
@@ -2661,7 +2661,7 @@ Value hookedValue(FlagData& flag)
 
 [[gnu::noinline]] Value tildeContext(size_t column)
 {
-    if (const ContextEntry* entry = findContext(LogicBlock::ectxKey().name))
+    if (const ContextEntry* entry = findContext(VulpineScript::ectxKey().name))
         return Value::borrow(entry->entity);
     reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' outside a hook or context");
     return Value::nullEntity();
@@ -2731,7 +2731,7 @@ bool FlagData::hookedBool() { return hookedValue(*this).asBool(); }
 
 bool Flags::addHook(const std::string& name, const std::string& target, const std::string& expression, int priority, const std::string& group)
 {
-    std::shared_ptr<const LogicBlock::Expression> compiled = LogicBlock::Expression::compile(expression);
+    std::shared_ptr<const VulpineScript::Expression> compiled = VulpineScript::Expression::compile(expression);
     if (!compiled->isValid())
         return false;
 
@@ -2741,7 +2741,7 @@ bool Flags::addHook(const std::string& name, const std::string& target, const st
     hook->group = group;
     hook->priority = priority;
     hook->expression = std::move(compiled);
-    if (const LogicBlock::LogicBytecode* code = hook->expression->getBytecode())
+    if (const VulpineScript::Bytecode* code = hook->expression->getBytecode())
         if (code->matchNativeHook(hook->native))
             hook->nativeCode = code;
 
@@ -2885,7 +2885,7 @@ void Flags::attachHooks(const std::string& name, Flag& slot)
     }
     if (runtime && slot.flag) {
         runtime->setData(slot.flag);
-        LogicBlock::invalidateFlagReferences();
+        VulpineScript::invalidateFlagReferences();
     }
 }
 
@@ -2906,17 +2906,17 @@ void Flags::reportDormantHooks()
             WARNING_MESSAGE("Hook '" + name + "': unknown flag '" + hook->target + "'");
 }
 
-LogicBlock::Value LogicBlock::TildeNode::evaluate() const
+VulpineScript::Value VulpineScript::TildeNode::evaluate() const
 {
     return evaluateTilde(column);
 }
 
-LogicBlock::Value LogicBlock::Value::fromFlag(FlagData& flag)
+VulpineScript::Value VulpineScript::Value::fromFlag(FlagData& flag)
 {
     if (flag.isHooked())
         return hookedValue(flag);
-    if (flag.isLogicBlock)
-        return static_cast<LogicFlag&>(flag).evaluateValue();
+    if (flag.isScript)
+        return static_cast<ScriptFlag&>(flag).evaluateValue();
     if (!flag.isComputed()) {
         switch (flag.type) {
             case FlagData::INT: return Value(static_cast<IntFlag&>(flag).value);
@@ -2934,12 +2934,12 @@ LogicBlock::Value LogicBlock::Value::fromFlag(FlagData& flag)
         case FlagData::VEC2:
         case FlagData::VEC3:
         case FlagData::VEC4:
-        case FlagData::QUAT: return flag.isScripted ? scriptedVector(flag) : Value();
+        case FlagData::QUAT: return flag.isLua ? luaVector(flag) : Value();
         default: return Value();
     }
 }
 
-LogicBlock::Value LogicBlock::Value::defaultFor(FlagData::Type type)
+VulpineScript::Value VulpineScript::Value::defaultFor(FlagData::Type type)
 {
     switch (type) {
         case FlagData::FLOAT: return Value(0.0f);
@@ -3015,7 +3015,7 @@ EntityRef FlagData::as_entity()
     return readFlagAs<EntityRef>(*this);
 }
 
-void LogicBlock::invalidateFlagReferences()
+void VulpineScript::invalidateFlagReferences()
 {
     flagGeneration.fetch_add(1, std::memory_order_acq_rel);
     Flags::reattachHooks();
@@ -3312,7 +3312,7 @@ inline void setBool(Value& a, bool value)
 
 }
 
-const LogicBlock::Function* LogicBlock::resolveOverload(const Function& first, const Arguments& args)
+const VulpineScript::Function* VulpineScript::resolveOverload(const Function& first, const Arguments& args)
 {
     auto it = functions.find(first.getName());
     if (it == functions.end())
@@ -3362,7 +3362,7 @@ const LogicBlock::Function* LogicBlock::resolveOverload(const Function& first, c
     return best;
 }
 
-LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
+VulpineScript::Value VulpineScript::FunctionNode::evaluate() const
 {
     uint32_t generation = functionGeneration.load(std::memory_order_acquire);
     const Function* func = cachedFunction.load(std::memory_order_acquire);
@@ -3431,26 +3431,26 @@ LogicBlock::Value LogicBlock::FunctionNode::evaluate() const
     return std::move(*result);
 }
 
-LogicBlock::Value LogicBlock::NotOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::NotOperatorNode::evaluate() const
 {
     return Value(!truth(children[0]->evaluate()));
 }
 
-LogicBlock::Value LogicBlock::AdditionOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::AdditionOperatorNode::evaluate() const
 {
     Value a = children[0]->evaluate();
     Value b = children[1]->evaluate();
     return additionType == ADD ? arithmetic<'+'>(a, b) : arithmetic<'-'>(a, b);
 }
 
-LogicBlock::Value LogicBlock::MultiplicationOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::MultiplicationOperatorNode::evaluate() const
 {
     Value a = children[0]->evaluate();
     Value b = children[1]->evaluate();
     return multiplicationType == MULTIPLY ? arithmetic<'*'>(a, b) : arithmetic<'/'>(a, b);
 }
 
-LogicBlock::Value LogicBlock::ComparisonOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::ComparisonOperatorNode::evaluate() const
 {
     Value a = children[0]->evaluate();
     Value b = children[1]->evaluate();
@@ -3462,27 +3462,27 @@ LogicBlock::Value LogicBlock::ComparisonOperatorNode::evaluate() const
     }
 }
 
-LogicBlock::Value LogicBlock::EqualityOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::EqualityOperatorNode::evaluate() const
 {
     bool equal = valueEquals(children[0]->evaluate(), children[1]->evaluate());
     return Value(equalityType == EQUALS ? equal : !equal);
 }
 
-LogicBlock::Value LogicBlock::LogicalAndOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::LogicalAndOperatorNode::evaluate() const
 {
     if (!truth(children[0]->evaluate()))
         return Value(false);
     return Value(truth(children[1]->evaluate()));
 }
 
-LogicBlock::Value LogicBlock::LogicalOrOperatorNode::evaluate() const
+VulpineScript::Value VulpineScript::LogicalOrOperatorNode::evaluate() const
 {
     if (truth(children[0]->evaluate()))
         return Value(true);
     return Value(truth(children[1]->evaluate()));
 }
 
-LogicBlock::Value LogicBlock::FallbackNode::evaluate() const
+VulpineScript::Value VulpineScript::FallbackNode::evaluate() const
 {
     Value result;
     if (runSilently([&] { result = children[0]->evaluate(); }))
@@ -3490,7 +3490,7 @@ LogicBlock::Value LogicBlock::FallbackNode::evaluate() const
     return children[1]->evaluate();
 }
 
-LogicBlock::Value LogicBlock::ConditionalNode::evaluate() const
+VulpineScript::Value VulpineScript::ConditionalNode::evaluate() const
 {
     if (truth(children[0]->evaluate()))
         return children[1]->evaluate();
@@ -3509,12 +3509,12 @@ namespace {
 [[gnu::cold, gnu::noinline]] void missingContext(const std::string* key, size_t start, size_t end)
 {
     reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, start, end,
-        key == LogicBlock::ectxKey().name ? std::string("'~' outside a context") : "'~" + *key + "' outside a context");
+        key == VulpineScript::ectxKey().name ? std::string("'~' outside a context") : "'~" + *key + "' outside a context");
 }
 
 }
 
-LogicBlock::Value LogicBlock::ContextRefNode::evaluate() const
+VulpineScript::Value VulpineScript::ContextRefNode::evaluate() const
 {
     if (const ContextEntry* entry = findContext(key))
         return Value::borrow(entry->entity);
@@ -3523,7 +3523,7 @@ LogicBlock::Value LogicBlock::ContextRefNode::evaluate() const
     return Value::nullEntity();
 }
 
-LogicBlock::Value LogicBlock::ContextNode::evaluate() const
+VulpineScript::Value VulpineScript::ContextNode::evaluate() const
 {
     size_t n = keys.size();
     Value inlineValues[4];
@@ -3543,7 +3543,7 @@ LogicBlock::Value LogicBlock::ContextNode::evaluate() const
     return children[n]->evaluate();
 }
 
-LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : column(column)
+VulpineScript::AccessNode::AccessNode(const std::string & value, size_t column) : column(column)
 {
     bool guarded = false;
     for(size_t k = 0; k < value.size(); k++)
@@ -3626,19 +3626,19 @@ LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : c
     expectedChildren = 1;
 }
 
-LogicBlock::Value LogicBlock::AccessNode::missing(FlagData::Type base) const
+VulpineScript::Value VulpineScript::AccessNode::missing(FlagData::Type base) const
 {
     FlagData::Type type = accessPaths[base].back()->type->unaryType;
     return type < FlagData::NONE ? Value::defaultFor(type) : Value();
 }
 
-LogicBlock::Value LogicBlock::AccessNode::evaluate() const
+VulpineScript::Value VulpineScript::AccessNode::evaluate() const
 {
     Value base = children[0]->evaluate();
     return apply(base);
 }
 
-LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
+VulpineScript::Value VulpineScript::AccessNode::apply(Value& base) const
 {
     using Iterator = VulpineBind<FlagOperator>::Iterator;
     constexpr size_t INLINE_ITERATORS = 8;
@@ -3776,7 +3776,7 @@ LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
     return Value();
 }
 
-bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std::vector<std::pair<int, int>> &tokenPositions)
+bool VulpineScript::tokenize(std::string_view str, std::vector<Token> &tokens, std::vector<std::pair<int, int>> &tokenPositions)
 {
     const size_t base = vError.column_start;
     const size_t n = str.size();
@@ -3992,7 +3992,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
     return true;
 }
 
-LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) const
+VulpineScript::OperationNodePtr VulpineScript::Token::toOperationNode(size_t column) const
 {
     switch (type) {
         case FLAG: {
@@ -4150,7 +4150,7 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
     }
 }
 
-struct LogicBlock::Parser {
+struct VulpineScript::Parser {
     const std::vector<Token>& tokens;
     const std::vector<std::pair<int, int>>& positions;
     size_t base;
@@ -4465,7 +4465,7 @@ struct LogicBlock::Parser {
     }
 };
 
-LogicBlock::OperationNodePtr LogicBlock::buildOperationTree(const std::vector<Token>& tokens, const std::vector<std::pair<int, int>> &tokenPositions)
+VulpineScript::OperationNodePtr VulpineScript::buildOperationTree(const std::vector<Token>& tokens, const std::vector<std::pair<int, int>> &tokenPositions)
 {
     if (tokens.empty())
         return nullptr;
@@ -4482,12 +4482,12 @@ LogicBlock::OperationNodePtr LogicBlock::buildOperationTree(const std::vector<To
     return root;
 }
 
-FlagDataPtr LogicBlock::resolveFlag(const std::string& name)
+FlagDataPtr VulpineScript::resolveFlag(const std::string& name)
 {
     return Flags::getFlag(name).flag;
 }
 
-FlagData* LogicBlock::FlagRefNode::resolve() const
+FlagData* VulpineScript::FlagRefNode::resolve() const
 {
     uint32_t generation = flagGeneration.load(std::memory_order_acquire);
     Flag* cached = slot.load(std::memory_order_acquire);
@@ -4501,7 +4501,7 @@ FlagData* LogicBlock::FlagRefNode::resolve() const
     return cached->flag.get();
 }
 
-LogicBlock::Value LogicBlock::FlagRefNode::evaluate() const
+VulpineScript::Value VulpineScript::FlagRefNode::evaluate() const
 {
     if (silent) {
         Value result;
@@ -4524,7 +4524,7 @@ LogicBlock::Value LogicBlock::FlagRefNode::evaluate() const
     return Value::fromFlag(*flag);
 }
 
-LogicBlock::OperationNodePtr LogicBlock::compileTree(std::string_view expression)
+VulpineScript::OperationNodePtr VulpineScript::compileTree(std::string_view expression)
 {
     std::vector<Token> tokens;
     std::vector<std::pair<int, int>> tokenPositions;
@@ -4534,7 +4534,7 @@ LogicBlock::OperationNodePtr LogicBlock::compileTree(std::string_view expression
     return root ? foldConstants(root) : nullptr;
 }
 
-LogicBlock::OperationNodePtr LogicBlock::foldConstants(const OperationNodePtr& node)
+VulpineScript::OperationNodePtr VulpineScript::foldConstants(const OperationNodePtr& node)
 {
     if (node->nodeType == OperationNode::FALLBACK) {
         OperationNodePtr& left = node->children[0];
@@ -4590,7 +4590,7 @@ LogicBlock::OperationNodePtr LogicBlock::foldConstants(const OperationNodePtr& n
     return constant(std::move(folded));
 }
 
-FlagDataPtr LogicBlock::evaluate(std::string_view expression)
+FlagDataPtr VulpineScript::evaluate(std::string_view expression)
 {
     OperationNodePtr root = compileTree(expression);
     if (!root)
@@ -4600,7 +4600,7 @@ FlagDataPtr LogicBlock::evaluate(std::string_view expression)
     return root->evaluate().toFlag();
 }
 
-std::shared_ptr<const LogicBlock::Expression> LogicBlock::Expression::compile(std::string source, std::string* fileName)
+std::shared_ptr<const VulpineScript::Expression> VulpineScript::Expression::compile(std::string source, std::string* fileName)
 {
     std::shared_ptr<Expression> expression(new Expression());
     expression->source = std::move(source);
@@ -4619,7 +4619,7 @@ std::shared_ptr<const LogicBlock::Expression> LogicBlock::Expression::compile(st
     return expression;
 }
 
-LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::string* fileName) const
+VulpineScript::Value VulpineScript::Expression::evaluateValue(bool* success, std::string* fileName) const
 {
     EvaluationScope scope;
     Value result;
@@ -4637,50 +4637,50 @@ LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::stri
     return result;
 }
 
-OwnedValue LogicBlock::Expression::evaluateOwned(bool* success, std::string* fileName) const
+OwnedValue VulpineScript::Expression::evaluateOwned(bool* success, std::string* fileName) const
 {
     EvaluationScope scope;
     return OwnedValue(evaluateValue(success, fileName));
 }
 
-FlagDataPtr LogicBlock::Expression::evaluate(bool* success, std::string* fileName) const
+FlagDataPtr VulpineScript::Expression::evaluate(bool* success, std::string* fileName) const
 {
     EvaluationScope scope;
     return evaluateValue(success, fileName).toFlag();
 }
 
-std::string LogicFlag::getLogicBlock() const
+std::string ScriptFlag::getSource() const
 {
     std::lock_guard<std::mutex> lock(compileMutex);
-    return logicBlock;
+    return source;
 }
 
-void LogicFlag::setLogicBlock(const std::string& logic)
+void ScriptFlag::setSource(const std::string& logic)
 {
     FlagData::invalidateHookCache();
     std::lock_guard<std::mutex> lock(compileMutex);
-    logicBlock = logic;
+    source = logic;
     expression.store(nullptr, std::memory_order_release);
 }
 
-const LogicBlock::Expression* LogicFlag::getExpression()
+const VulpineScript::Expression* ScriptFlag::getExpression()
 {
-    const LogicBlock::Expression* e = expression.load(std::memory_order_acquire);
+    const VulpineScript::Expression* e = expression.load(std::memory_order_acquire);
     if (e)
         return e;
 
     std::lock_guard<std::mutex> lock(compileMutex);
     e = expression.load(std::memory_order_acquire);
     if (!e) {
-        LogicOriginScope scope(origin);
-        compiled.push_back(LogicBlock::Expression::compile(logicBlock));
+        ScriptOriginScope scope(origin);
+        compiled.push_back(VulpineScript::Expression::compile(source));
         e = compiled.back().get();
         expression.store(e, std::memory_order_release);
     }
     return e;
 }
 
-LogicBlock::Value LogicFlag::evaluateValue()
+VulpineScript::Value ScriptFlag::evaluateValue()
 {
     if (!FlagData::isArenaType(type)) [[likely]]
         return evaluateChecked();
@@ -4688,21 +4688,21 @@ LogicBlock::Value LogicFlag::evaluateValue()
     return leaveScope(evaluateChecked());
 }
 
-LogicBlock::Value LogicFlag::evaluateChecked()
+VulpineScript::Value ScriptFlag::evaluateChecked()
 {
-    const LogicBlock::Expression* e = getExpression();
+    const VulpineScript::Expression* e = getExpression();
     if (!e->isValid()) {
         vError.success = false;
-        return LogicBlock::Value::defaultFor(type);
+        return VulpineScript::Value::defaultFor(type);
     }
 
-    if (depth >= LogicBlock::MAX_LOGIC_FLAG_DEPTH) {
+    if (depth >= VulpineScript::MAX_SCRIPT_FLAG_DEPTH) {
         runInContext(e->getSource().c_str(), nullptr, [&] {
             reportError(ErrorInfos::ErrorType::RECURSION_LIMIT, 0, 0,
-                "logic flags nested more than " + std::to_string(LogicBlock::MAX_LOGIC_FLAG_DEPTH) +
-                " levels deep, check for logic flags that reference each other");
+                "script flags nested more than " + std::to_string(VulpineScript::MAX_SCRIPT_FLAG_DEPTH) +
+                " levels deep, check for script flags that reference each other");
         }, origin.get());
-        return LogicBlock::Value::defaultFor(type);
+        return VulpineScript::Value::defaultFor(type);
     }
 
     struct DepthGuard {
@@ -4714,7 +4714,7 @@ LogicBlock::Value LogicFlag::evaluateChecked()
     return e->evaluateValue().convertTo(type);
 }
 
-FlagDataPtr LogicBlock::evaluateIsolated(const std::string& expression, bool* success, std::string* fileName)
+FlagDataPtr VulpineScript::evaluateIsolated(const std::string& expression, bool* success, std::string* fileName)
 {
     FlagDataPtr result;
     bool ok;
@@ -4730,7 +4730,7 @@ FlagDataPtr LogicBlock::evaluateIsolated(const std::string& expression, bool* su
     return result;
 }
 
-void LogicBlock::expandInto(std::string_view text, std::string& out)
+void VulpineScript::expandInto(std::string_view text, std::string& out)
 {
     const size_t n = text.size();
     size_t lineNumber = 0;
@@ -4806,7 +4806,7 @@ void LogicBlock::expandInto(std::string_view text, std::string& out)
     }
 }
 
-std::string LogicBlock::expand(const std::string& text, std::string* filename)
+std::string VulpineScript::expand(const std::string& text, std::string* filename)
 {
     vError.clear();
     vError.fileName = filename;
@@ -4822,7 +4822,7 @@ std::string LogicBlock::expand(const std::string& text, std::string* filename)
     return out;
 }
 
-std::string LogicBlock::expandTemplate(const std::string& text, const LogicOrigin* origin)
+std::string VulpineScript::expandTemplate(const std::string& text, const ScriptOrigin* origin)
 {
     if (templateDepth >= MAX_TEMPLATE_DEPTH) {
         {
@@ -4854,13 +4854,13 @@ std::string LogicBlock::expandTemplate(const std::string& text, const LogicOrigi
     return out;
 }
 
-void LogicBlock::parse_string(std::string& str, std::string* filename)
+void VulpineScript::parse_string(std::string& str, std::string* filename)
 {
 
     str = expand(str, filename);
 }
 
-FlagDataPtr LogicBlock::parse_substring(const std::string& str, size_t idx_start, size_t idx_end)
+FlagDataPtr VulpineScript::parse_substring(const std::string& str, size_t idx_start, size_t idx_end)
 {
     return evaluate(std::string_view(str).substr(idx_start, idx_end - idx_start));
 }
@@ -4894,7 +4894,7 @@ void writeInBuffer(
     *writeHead += size;
 };
 
-void LogicBlock::parse_string_cstr(char ** input, size_t &len, size_t allocated, std::string* filename)
+void VulpineScript::parse_string_cstr(char ** input, size_t &len, size_t allocated, std::string* filename)
 {
     std::string out = expand(std::string(*input, len), filename);
 
@@ -4903,13 +4903,13 @@ void LogicBlock::parse_string_cstr(char ** input, size_t &len, size_t allocated,
     len = out.size();
 }
 
-FlagDataPtr LogicBlock::parse_substring_cstr(const char* input, const size_t len, const size_t idx_start, const size_t idx_end)
+FlagDataPtr VulpineScript::parse_substring_cstr(const char* input, const size_t len, const size_t idx_start, const size_t idx_end)
 {
     (void)len;
     return evaluate(std::string_view(input + idx_start, idx_end - idx_start));
 }
 
-std::optional<LogicBlock::Assignment> LogicBlock::Assignment::parse(std::string_view text, std::string* fileName)
+std::optional<VulpineScript::Assignment> VulpineScript::Assignment::parse(std::string_view text, std::string* fileName)
 {
     std::string src(trimView(text));
     ErrorContextScope scope(src.c_str(), fileName);
@@ -5000,7 +5000,7 @@ std::optional<LogicBlock::Assignment> LogicBlock::Assignment::parse(std::string_
     return result;
 }
 
-bool LogicBlock::Assignment::execute(std::string* fileName) const
+bool VulpineScript::Assignment::execute(std::string* fileName) const
 {
     EvaluationScope scope;
     if (!condition.empty()) {
@@ -5021,7 +5021,7 @@ bool LogicBlock::Assignment::execute(std::string* fileName) const
     if (target.flag && target.flag->isComputed()) {
         ErrorContextScope scope(source.c_str(), fileName);
         reportError(ErrorInfos::ErrorType::INVALID_ASSIGNMENT, 1, source.size(),
-            "can't assign to '" + flagName + "': its value is computed (script, logic block or template flag)");
+            "can't assign to '" + flagName + "': its value is computed (Lua, script or template flag)");
         return false;
     }
 
@@ -5061,8 +5061,8 @@ bool LogicBlock::Assignment::execute(std::string* fileName) const
 
 namespace {
 
-using Arguments = LogicBlock::Arguments;
-using Function = LogicBlock::Function;
+using Arguments = VulpineScript::Arguments;
+using Function = VulpineScript::Function;
 constexpr FlagData::Type ANY = FlagData::NONE;
 
 Value argumentError(const char* function, const char* expected, const Value& got)
@@ -5165,7 +5165,7 @@ void registerVectorFunctions()
 {
     const FlagData::Type F = FlagData::FLOAT;
     auto reg = [](const char* name, FlagData::Type ret, std::vector<FlagData::Type> types, Function::FuncType f) {
-        LogicBlock::registerFunction(Function(name, ret, types, std::move(f)));
+        VulpineScript::registerFunction(Function(name, ret, types, std::move(f)));
     };
 
     reg("vec2", FlagData::VEC2, { F, F }, [](const Arguments& a) { return Value(vec2(a[0].asFloat(), a[1].asFloat())); });
@@ -5336,21 +5336,21 @@ constexpr auto castFns = castTable(std::make_index_sequence<FlagData::NONE * Fla
 template <size_t... I>
 constexpr bool castsMatchTable(std::index_sequence<I...>)
 {
-    return ((LogicBlock::Casts::allowed(T_(I / FlagData::NONE), T_(I % FlagData::NONE)) == (castFns[I] != nullptr)) && ...);
+    return ((VulpineScript::Casts::allowed(T_(I / FlagData::NONE), T_(I % FlagData::NONE)) == (castFns[I] != nullptr)) && ...);
 }
 
 static_assert(castsMatchTable(std::make_index_sequence<FlagData::NONE * FlagData::NONE>()), "every allowed cast needs a castValue, and only those");
 
 }
 
-void LogicBlock::registerTypecast(const char* name, FlagData::Type to)
+void VulpineScript::registerTypecast(const char* name, FlagData::Type to)
 {
     for (size_t from = 0; from < FlagData::NONE; from++)
         if (CastFn fn = castFns[from * FlagData::NONE + to])
             registerFunction(Function(name, to, { FlagData::Type(from) }, [fn](const Arguments& args) { return fn(args[0]); }));
 }
 
-void LogicBlock::registerAllFunctions()
+void VulpineScript::registerAllFunctions()
 {
     registerVectorFunctions();
 
@@ -5360,8 +5360,8 @@ void LogicBlock::registerAllFunctions()
     registerTypecast("string", FlagData::STRING);
     registerTypecast("entity", FlagData::ENTITY);
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "base",
             FlagData::Type::STRING,
             {
@@ -5377,8 +5377,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "pow",
             FlagData::Type::FLOAT,
             {
@@ -5392,8 +5392,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "print",
             FlagData::Type::STRING,
             {
@@ -5407,8 +5407,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-        LogicBlock::registerFunction(
-        LogicBlock::Function(
+        VulpineScript::registerFunction(
+        VulpineScript::Function(
             "notif",
             FlagData::Type::VEC3,
             {
@@ -5424,8 +5424,8 @@ void LogicBlock::registerAllFunctions()
     );
 
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "smoothstep",
             FlagData::Type::FLOAT, {FlagData::Type::FLOAT, FlagData::Type::FLOAT, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
@@ -5435,8 +5435,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "smoothstep",
             FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::VEC2},
             [](const Arguments& args) -> Value
@@ -5446,8 +5446,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "smoothstep",
             FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::VEC3},
             [](const Arguments& args) -> Value
@@ -5457,8 +5457,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "smoothstep",
             FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::VEC4},
             [](const Arguments& args) -> Value
@@ -5468,8 +5468,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "linearstep",
             FlagData::Type::FLOAT, {FlagData::Type::FLOAT, FlagData::Type::FLOAT, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
@@ -5479,8 +5479,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "linearstep",
             FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::VEC2},
             [](const Arguments& args) -> Value
@@ -5490,8 +5490,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "linearstep",
             FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::VEC3},
             [](const Arguments& args) -> Value
@@ -5501,8 +5501,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "linearstep",
             FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::VEC4},
             [](const Arguments& args) -> Value
@@ -5513,8 +5513,8 @@ void LogicBlock::registerAllFunctions()
     );
 
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::FLOAT, {FlagData::Type::FLOAT, FlagData::Type::FLOAT, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
@@ -5524,8 +5524,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::VEC2},
             [](const Arguments& args) -> Value
@@ -5535,8 +5535,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::VEC3},
             [](const Arguments& args) -> Value
@@ -5546,8 +5546,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::VEC4},
             [](const Arguments& args) -> Value
@@ -5557,8 +5557,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::VEC2, {FlagData::Type::VEC2, FlagData::Type::VEC2, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
@@ -5568,8 +5568,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::VEC3, {FlagData::Type::VEC3, FlagData::Type::VEC3, FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
@@ -5579,8 +5579,8 @@ void LogicBlock::registerAllFunctions()
         )
     );
 
-    LogicBlock::registerFunction(
-        LogicBlock::Function(
+    VulpineScript::registerFunction(
+        VulpineScript::Function(
             "mix",
             FlagData::Type::VEC4, {FlagData::Type::VEC4,FlagData::Type::VEC4,FlagData::Type::FLOAT},
             [](const Arguments& args) -> Value
@@ -5735,7 +5735,7 @@ void ErrorInfos::printError() const
         size_t adjustedColumnEnd = vError.column_end + tabCount * 3;
         vError.column_end = adjustedColumnEnd;
 
-        std::cerr << TERMINAL_ERROR << "ERROR   |" << TERMINAL_RESET << " While Parsing Logic Block: " << TERMINAL_INFO << TERMINAL_BOLD << "\"" << line << "\"";
+        std::cerr << TERMINAL_ERROR << "ERROR   |" << TERMINAL_RESET << " While Parsing VulpineScript: " << TERMINAL_INFO << TERMINAL_BOLD << "\"" << line << "\"";
         if (!where.empty())
             std::cerr << TERMINAL_RESET << " at " << TERMINAL_FILENAME << where;
         std::cerr << "\n";
@@ -5759,7 +5759,7 @@ void ErrorInfos::printError() const
     else
     {
 
-        std::cerr << TERMINAL_ERROR << "ERROR   |" << TERMINAL_RESET << " While Parsing Logic Block";
+        std::cerr << TERMINAL_ERROR << "ERROR   |" << TERMINAL_RESET << " While Parsing VulpineScript";
         const std::string where = location(lineNumber > 0 ? lineNumber : 0);
         if (!where.empty())
             std::cerr << " at " << TERMINAL_FILENAME << where << TERMINAL_RESET;
@@ -5767,15 +5767,15 @@ void ErrorInfos::printError() const
     }
 }
 
-using LogicBytecode = LogicBlock::LogicBytecode;
+using Bytecode = VulpineScript::Bytecode;
 
-struct LogicBlock::LogicBytecode::Builder {
-    LogicBytecode& out;
+struct VulpineScript::Bytecode::Builder {
+    Bytecode& out;
     size_t depth = 0;
     bool ok = true;
     std::unordered_map<std::string, arg_t> flagIndex;
 
-    Builder(LogicBytecode& target) : out(target) {}
+    Builder(Bytecode& target) : out(target) {}
 
     size_t emit(Opcode op, size_t arg = 0, size_t count = 0, std::pair<uint32_t, uint32_t> column = { 0, 0 })
     {
@@ -5997,7 +5997,7 @@ struct LogicBlock::LogicBytecode::Builder {
     }
 };
 
-bool LogicBytecode::build(const OperationNodePtr& root)
+bool Bytecode::build(const OperationNodePtr& root)
 {
     program.clear();
     columns.clear();
@@ -6045,14 +6045,14 @@ bool LogicBytecode::build(const OperationNodePtr& root)
 
 namespace {
 
-[[gnu::noinline]] void beginFallback(LogicBlock::Value& marker)
+[[gnu::noinline]] void beginFallback(VulpineScript::Value& marker)
 {
-    marker = LogicBlock::Value(vError.success);
+    marker = VulpineScript::Value(vError.success);
     vError.success = true;
     ErrorInfos::silenced++;
 }
 
-[[gnu::noinline]] bool endFallback(LogicBlock::Value& marker, LogicBlock::Value& result)
+[[gnu::noinline]] bool endFallback(VulpineScript::Value& marker, VulpineScript::Value& result)
 {
     ErrorInfos::silenced--;
     bool ok = vError.success;
@@ -6064,7 +6064,7 @@ namespace {
 
 }
 
-inline FlagData* LogicBytecode::cachedFlag(const FlagEntry& entry) const
+inline FlagData* Bytecode::cachedFlag(const FlagEntry& entry) const
 {
     uint32_t generation = flagGeneration.load(std::memory_order_acquire);
     Flag* cached = entry.slot.load(std::memory_order_acquire);
@@ -6076,7 +6076,7 @@ inline FlagData* LogicBytecode::cachedFlag(const FlagEntry& entry) const
     return cached->flag.get();
 }
 
-LogicBlock::Value LogicBytecode::evaluate() const
+VulpineScript::Value Bytecode::evaluate() const
 {
     if (program.empty()) {
         reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, 0, 0, "bytecode not built");
@@ -6219,7 +6219,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
 #undef VM_NEXT
 }
 
-bool LogicBytecode::matchNativeHook(NativeHook& out) const
+bool Bytecode::matchNativeHook(NativeHook& out) const
 {
     enum Wildcard : u8 { ARITHMETIC = 0xF0, ARITHMETIC_CONST = 0xF1 };
 
@@ -6273,7 +6273,7 @@ bool LogicBytecode::matchNativeHook(NativeHook& out) const
     return false;
 }
 
-bool LogicBytecode::evaluateNativeHook(const NativeHook& hook, const Value& tilde, Value& out) const
+bool Bytecode::evaluateNativeHook(const NativeHook& hook, const Value& tilde, Value& out) const
 {
     auto operand = [&](const NativeOperand& o, Value& value) -> bool {
         switch (o.kind) {
@@ -6301,7 +6301,7 @@ bool LogicBytecode::evaluateNativeHook(const NativeHook& hook, const Value& tild
     }
 }
 
-[[gnu::always_inline]] inline LogicBlock::Value LogicBytecode::loadFlag(size_t pc, size_t index) const
+[[gnu::always_inline]] inline VulpineScript::Value Bytecode::loadFlag(size_t pc, size_t index) const
 {
     FlagData* flag = cachedFlag(flagTable[index]);
     if (flag && !flag->isComputed() && !flag->isHooked()) {
@@ -6315,7 +6315,7 @@ bool LogicBytecode::evaluateNativeHook(const NativeHook& hook, const Value& tild
     return readFlag(pc, false, index);
 }
 
-LogicBlock::Value LogicBytecode::single() const
+VulpineScript::Value Bytecode::single() const
 {
     const Instruction& first = program[0];
     switch (first.op) {
@@ -6327,7 +6327,7 @@ LogicBlock::Value LogicBytecode::single() const
     }
 }
 
-LogicBlock::Value LogicBytecode::loadContext(size_t pc) const
+VulpineScript::Value Bytecode::loadContext(size_t pc) const
 {
     const Instruction& instruction = program[pc];
     const std::string* key = contextKeys[instruction.arg];
@@ -6338,7 +6338,7 @@ LogicBlock::Value LogicBytecode::loadContext(size_t pc) const
     return Value::nullEntity();
 }
 
-LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent, size_t index) const
+VulpineScript::Value Bytecode::readFlag(size_t pc, bool silent, size_t index) const
 {
     const FlagEntry& entry = flagTable[index];
     auto resolve = [&]() -> FlagData* { return cachedFlag(entry); };
@@ -6365,7 +6365,7 @@ LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent, size_t index) 
     return Value::fromFlag(*flag);
 }
 
-LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
+VulpineScript::Value Bytecode::call(size_t pc, Value* args) const
 {
     const Instruction& instruction = program[pc];
     const FunctionEntry& entry = functionTable[instruction.arg];
