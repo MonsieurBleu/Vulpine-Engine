@@ -624,7 +624,7 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
                     if (data.writeAsSaveFileMode)
                         continue;
 
-                    s = "template \"" + pair.first + "\" \"" + static_cast<StrTemplateFlag*>(pair.second.flag.get())->value + "\"";
+                    s = "template \"" + pair.first + "\" \"" + static_cast<StrTemplateFlag*>(pair.second.flag.get())->value.get() + "\"";
                 }
                 else if (pair.second->isLogicBlock)
                 {
@@ -669,6 +669,84 @@ VulpineTextOutputRef DataLoader<Flags>::write(const Flags &data, VulpineTextOutp
     return out;
 }
 
+namespace {
+
+bool fileSymbolAt(std::string_view s, size_t i)
+{
+    return s[i] == '/' && i + 2 < s.size() && s[i + 1] == '/' && (std::isalpha((unsigned char)s[i + 2]) || s[i + 2] == '_')
+        && (i == 0 || s[i - 1] != '/');
+}
+
+void expandFileSymbolIn(std::string_view s, const std::string& prefix, std::string& out)
+{
+    for (size_t i = 0; i < s.size(); i++) {
+        char c = s[i];
+        if (c == '"' || c == '\'') {
+            size_t j = i + 1;
+            while (j < s.size() && s[j] != c)
+                j += s[j] == '\\' ? 2 : 1;
+            j = std::min(j, s.size() - 1);
+            out.append(s.substr(i, j + 1 - i));
+            i = j;
+        } else if (fileSymbolAt(s, i)) {
+            out += prefix;
+            i++;
+        } else
+            out += c;
+    }
+}
+
+}
+
+std::string expandFileSymbol(std::string_view expression, const std::string& stem)
+{
+    if (stem.empty() || expression.find("//") == std::string_view::npos)
+        return std::string(expression);
+    std::string out;
+    expandFileSymbolIn(expression, stem + "--", out);
+    return out;
+}
+
+std::string expandFileSymbolInName(std::string_view name, const std::string& stem)
+{
+    if (stem.empty() || name.size() < 3 || !fileSymbolAt(name, 0))
+        return std::string(name);
+    return stem + "--" + std::string(name.substr(2));
+}
+
+std::string expandFileSymbolInTemplate(std::string_view text, const std::string& stem)
+{
+    if (stem.empty() || text.find("//") == std::string_view::npos)
+        return std::string(text);
+    std::string prefix = stem + "--";
+    std::string out;
+    for (size_t i = 0; i < text.size(); i++) {
+        size_t open = i + (i + 1 < text.size() && text[i + 1] == '!' ? 2 : 1);
+        if (text[i] != '$' || open >= text.size() || (text[open] != '(' && text[open] != '{')) {
+            out += text[i];
+            continue;
+        }
+        char closing = text[open] == '(' ? ')' : '}';
+        size_t j = open + 1;
+        int depth = 1;
+        for (; j < text.size(); j++) {
+            char c = text[j];
+            if (closing == ')' && (c == '"' || c == '\'')) {
+                for (j++; j < text.size() && text[j] != c; j += text[j] == '\\' ? 2 : 1) {}
+                continue;
+            }
+            if (c == text[open])
+                depth++;
+            else if (c == closing && --depth == 0)
+                break;
+        }
+        out.append(text.substr(i, open + 1 - i));
+        expandFileSymbolIn(text.substr(open + 1, std::min(j, text.size()) - open - 1), prefix, out);
+        i = std::min(j, text.size()) - 1;
+    }
+    return out;
+}
+
 template <>
 Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
 {
@@ -677,6 +755,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
     data.filewatcher = Filewatcher(buff->getSource());
 
     const std::string source = buff->getSource();
+    const std::string stem = std::filesystem::path(source).stem().string();
     size_t scanned = 0;
     int line = 1;
     auto originOf = [&](const char* token) -> LogicOriginPtr {
@@ -707,10 +786,10 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 str2upper((char*)typeStr);
 
                 if (strcmp(typeStr, "TEMPLATE") == 0) {
-                    std::string templateName = buff->read();
+                    std::string templateName = expandFileSymbolInName(buff->read(), stem);
                     const char* templateText = buff->read();
                     LogicOriginScope origin(originOf(templateText));
-                    data.setTemplateFlag(templateName, std::string(templateText));
+                    data.setTemplateFlag(templateName, expandFileSymbolInTemplate(templateText, stem));
                     continue;
                 }
 
@@ -721,7 +800,8 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     continue;
                 }
                 // buff->read();
-                const char* name = buff->read();
+                const std::string nameText = expandFileSymbolInName(buff->read(), stem);
+                const char* name = nameText.c_str();
                 const char* valueStr = buff->peek();
                 bool missing = valueStr[0] == ':' || valueStr[0] == ';';
                 if (missing)
@@ -738,7 +818,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     logicBlockStr = std::string(valueStr);
 
                     // remove $() from logicBlockStr
-                    logicBlockStr = logicBlockStr.substr(2, logicBlockStr.length() - 3);
+                    logicBlockStr = expandFileSymbol(std::string_view(logicBlockStr).substr(2, logicBlockStr.length() - 3), stem);
                 }
 
                 switch (type) {
@@ -845,7 +925,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     continue;
                 }
                 std::string hookName = buff->read();
-                std::string target = buff->read();
+                std::string target = expandFileSymbolInName(buff->read(), stem);
                 const char* expressionToken = buff->read();
                 std::string expression = expressionToken;
                 int priority = HookPriority::Default;
@@ -857,7 +937,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 }
                 LogicOriginScope origin(originOf(expressionToken));
                 if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
-                    expression = expression.substr(2, expression.size() - 3);
+                    expression = expandFileSymbol(std::string_view(expression).substr(2, expression.size() - 3), stem);
                 if (!Flags::addHook(hookName, target, expression, priority))
                     WARNING_MESSAGE("Invalid expression in hook '" + hookName + "'");
             }
@@ -871,7 +951,8 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     WARNING_MESSAGE("Unknown flag type: " + std::string(typeStr));
                     continue;
                 }
-                const char* name = buff->read();
+                const std::string nameText = expandFileSymbolInName(buff->read(), stem);
+                const char* name = nameText.c_str();
                 const char* scriptName = buff->read();
 
                 switch (type) {
@@ -1302,8 +1383,23 @@ size_t skipStringLiteral(std::string_view s, size_t i)
     return npos;
 }
 
+size_t skipComment(std::string_view s, size_t i)
+{
+    if (s[i] == '#') {
+        size_t end = s.find('\n', i);
+        return end == npos ? s.size() : end;
+    }
+    if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+        size_t end = s.find("*/", i + 2);
+        return end == npos ? npos : end + 2;
+    }
+    return i;
+}
+
 size_t skipOpaque(std::string_view s, size_t i)
 {
+    if (s[i] == '#' || s[i] == '/')
+        return skipComment(s, i);
     if (s[i] == '"' || s[i] == '\'')
         return skipStringLiteral(s, i);
     if (s[i] == '$' && i + 1 < s.size() && s[i + 1] == '{') {
@@ -1405,8 +1501,19 @@ std::string unescapeStringLiteral(std::string_view inner)
     return out;
 }
 
+bool failSilenced(ErrorInfos::ErrorType type)
+{
+    if (ErrorInfos::silenced == 0) [[likely]]
+        return false;
+    vError.success = false;
+    vError.errorType = type;
+    return true;
+}
+
 void reportError(ErrorInfos::ErrorType type, size_t columnStart, size_t columnEnd, std::string message)
 {
+    if (failSilenced(type))
+        return;
     prepareErrorContext();
     vError.success = false;
     vError.errorType = type;
@@ -2552,13 +2659,19 @@ Value hookedValue(FlagData& flag)
     return result;
 }
 
+[[gnu::noinline]] Value tildeContext(size_t column)
+{
+    if (const ContextEntry* entry = findContext(LogicBlock::ectxKey().name))
+        return Value::borrow(entry->entity);
+    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' outside a hook or context");
+    return Value::nullEntity();
+}
+
 Value evaluateTilde(size_t column)
 {
     HookFrame* frame = currentHookFrame;
-    if (!frame) {
-        reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' outside a hook");
-        return Value(false);
-    }
+    if (!frame)
+        return tildeContext(column);
     if (!frame->hasTilde) {
         Value value = evaluateHookLevel(*frame->flag, frame->chain, frame->level - 1);
         frame->tilde = std::move(value);
@@ -2938,7 +3051,8 @@ bool equalsSlow(const Value& a, const Value& b)
         case FlagData::STRING: return a.text() == b.asString();
         case FlagData::BOOL: return a.b == b.asBool();
         default:
-            WARNING_MESSAGE("Unsupported types for '=='");
+            if (vError.success)
+                WARNING_MESSAGE("Unsupported types for '=='");
             return false;
     }
 }
@@ -2962,7 +3076,8 @@ bool compareSlow(const Value& a, const Value& b, bool less)
         case FlagData::INT: return less ? a.asInt() < b.asInt() : a.asInt() > b.asInt();
         case FlagData::FLOAT: return less ? a.asFloat() < b.asFloat() : a.asFloat() > b.asFloat();
         default:
-            WARNING_MESSAGE(less ? "Unsupported types for '<'" : "Unsupported types for '>'");
+            if (vError.success)
+                WARNING_MESSAGE(less ? "Unsupported types for '<'" : "Unsupported types for '>'");
             return false;
     }
 }
@@ -3073,7 +3188,8 @@ Value arithmeticSlow(const Value& a, const Value& b, char op)
     if (isExtended(a.type) || isExtended(b.type))
         return vectorArithmetic(a, b, op);
 
-    WARNING_MESSAGE(std::string("Unsupported types for '") + op + "'");
+    if (vError.success)
+        WARNING_MESSAGE(std::string("Unsupported types for '") + op + "'");
     return Value(0);
 }
 
@@ -3366,6 +3482,14 @@ LogicBlock::Value LogicBlock::LogicalOrOperatorNode::evaluate() const
     return Value(truth(children[1]->evaluate()));
 }
 
+LogicBlock::Value LogicBlock::FallbackNode::evaluate() const
+{
+    Value result;
+    if (runSilently([&] { result = children[0]->evaluate(); }))
+        return result;
+    return children[1]->evaluate();
+}
+
 LogicBlock::Value LogicBlock::ConditionalNode::evaluate() const
 {
     if (truth(children[0]->evaluate()))
@@ -3380,11 +3504,22 @@ static std::string nodeTypeName(const VulpineBind<FlagOperator>::Node *node)
     return node->unaryType < FlagData::NONE ? typeName(node->unaryType) : std::string(node->name);
 }
 
+namespace {
+
+[[gnu::cold, gnu::noinline]] void missingContext(const std::string* key, size_t start, size_t end)
+{
+    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, start, end,
+        key == LogicBlock::ectxKey().name ? std::string("'~' outside a context") : "'~" + *key + "' outside a context");
+}
+
+}
+
 LogicBlock::Value LogicBlock::ContextRefNode::evaluate() const
 {
-    if (const ContextEntry* entry = findContext(ectxKey().name))
+    if (const ContextEntry* entry = findContext(key))
         return Value::borrow(entry->entity);
-    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, columnEnd, "'ectx' outside a context");
+    if (!silent)
+        missingContext(key, column, columnEnd);
     return Value::nullEntity();
 }
 
@@ -3410,12 +3545,19 @@ LogicBlock::Value LogicBlock::ContextNode::evaluate() const
 
 LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : column(column)
 {
+    bool guarded = false;
     for(size_t k = 0; k < value.size(); k++)
     {
         char c = value[k];
-        if(c == '.')
+        if(c == '?')
+        {
+            guarded = true;
+        }
+        else if(c == '.')
         {
             accessTokens.push_back("");
+            safe.push_back(guarded);
+            guarded = false;
             tokenColumns.push_back(column + k + 1);
         }
         else
@@ -3484,6 +3626,12 @@ LogicBlock::AccessNode::AccessNode(const std::string & value, size_t column) : c
     expectedChildren = 1;
 }
 
+LogicBlock::Value LogicBlock::AccessNode::missing(FlagData::Type base) const
+{
+    FlagData::Type type = accessPaths[base].back()->type->unaryType;
+    return type < FlagData::NONE ? Value::defaultFor(type) : Value();
+}
+
 LogicBlock::Value LogicBlock::AccessNode::evaluate() const
 {
     Value base = children[0]->evaluate();
@@ -3537,14 +3685,18 @@ LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
         case FlagData::QUAT   : data = (quat *)base.q; break;
         case FlagData::ENTITY : data = base.e && *base.e ? (EntityRef *)base.e : nullptr; break;
         default: 
-            reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, column, column + accessLength(), std::string("no members on ") + typeName(base.type));
+            if (!failSilenced(ErrorInfos::ErrorType::UNKNOWN_ACCESS))
+                reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, column, column + accessLength(), std::string("no members on ") + typeName(base.type));
         return Value();
     }
     (new (iterators.next()) Iterator(data))->setNode(baseNodes[base.type]);
 
     if(!iterators[0] && !accessPaths[base.type].empty())
     {
-        reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns[0], tokenColumns[0] + accessTokens[0].size(), "'" + accessTokens[0] + "' on null " + typeName(base.type));
+        if (safe[0])
+            return missing(base.type);
+        if (!failSilenced(ErrorInfos::ErrorType::UNKNOWN_ACCESS))
+            reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns[0], tokenColumns[0] + accessTokens[0].size(), "'" + accessTokens[0] + "' on null " + typeName(base.type));
         return Value();
     }
     
@@ -3570,7 +3722,8 @@ LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
     if(accessPaths[base.type].empty())
     {
         size_t k = failToken[base.type];
-        reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns[k], tokenColumns[k] + accessTokens[k].size(), "'" + accessTokens[k] + "' not on " + failOwner[base.type]);
+        if (!failSilenced(ErrorInfos::ErrorType::UNKNOWN_ACCESS))
+            reportError(ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns[k], tokenColumns[k] + accessTokens[k].size(), "'" + accessTokens[k] + "' not on " + failOwner[base.type]);
         return Value();
     }
     else
@@ -3582,10 +3735,13 @@ LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
 
             if(!iterators[i])
             {
-                reportError(
-                    ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns[i-1], tokenColumns[i-1] + accessTokens[i-1].size(),
-                    "'" + accessTokens[i-1] + "' is null"
-                );
+                if (i < size - 1 && safe[i])
+                    return missing(base.type);
+                if (!failSilenced(ErrorInfos::ErrorType::UNKNOWN_ACCESS))
+                    reportError(
+                        ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns[i-1], tokenColumns[i-1] + accessTokens[i-1].size(),
+                        "'" + accessTokens[i-1] + "' is null"
+                    );
                 return Value();
             }
         }
@@ -3609,7 +3765,8 @@ LogicBlock::Value LogicBlock::AccessNode::apply(Value& base) const
         case FlagData::QUAT   : return Value(*(quat *)last.getData());
         case FlagData::ENTITY : return Value(*(EntityRef *)last.getData());
         default: 
-            reportError(
+            if (!failSilenced(ErrorInfos::ErrorType::UNKNOWN_ACCESS))
+                reportError(
                     ErrorInfos::ErrorType::UNKNOWN_ACCESS, tokenColumns.back(), tokenColumns.back() + accessTokens.back().size(),
                     "'" + accessTokens.back() + "' has unsupported type " + std::string(last->name)
                 );
@@ -3648,6 +3805,13 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
 
         if (std::isspace((unsigned char)c)) {
             i++;
+            continue;
+        }
+        if (c == '#' || (c == '/' && next == '*')) {
+            size_t end = skipComment(str, i);
+            if (end == npos)
+                return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, n, "unterminated comment");
+            i = end;
             continue;
         }
 
@@ -3693,7 +3857,22 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 continue;
             case ',':
                 return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected ','");
-            case '~': push(Token::FLAG, "~", i, i); i++; continue;
+            case '~': {
+                size_t start = i++;
+                if (i < n && (std::isalpha((unsigned char)str[i]) || str[i] == '_')) {
+                    while (i < n) {
+                        if (str[i] == '-' && i + 2 < n && str[i + 1] == '-' && isIdentifierChar(str[i + 2])) {
+                            i += 3;
+                            continue;
+                        }
+                        if (!isIdentifierChar(str[i]))
+                            break;
+                        i++;
+                    }
+                }
+                push(Token::FLAG, str.substr(start, i - start), start, i - 1);
+                continue;
+            }
             case '[': {
                 size_t close = findClosingBracket(str, i);
                 if (close == npos)
@@ -3713,15 +3892,28 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 i = end;
                 continue;
             }
+            case '?':
+                if (next == '?') {
+                    push(Token::FALLBACK, "??", i, i + 1);
+                    i += 2;
+                    continue;
+                }
+                if (next != '.' || !afterOperand())
+                    return fail(ErrorInfos::ErrorType::SYNTAX_ERROR, i, i, "unexpected '?'");
+                [[fallthrough]];
             case '.':{
-                if (std::isdigit((unsigned char)next))
+                if (c == '.' && std::isdigit((unsigned char)next))
                     break;
 
                 size_t start = i;
 
                 while (i < n) {
                     char w = str[i];
-                    if (std::isspace((unsigned char)w) || std::strchr("()[]&|!=<>+-*/,\"'~", w))
+                    if (w == '?' && i + 1 < n && str[i + 1] == '.') {
+                        i += 2;
+                        continue;
+                    }
+                    if (std::isspace((unsigned char)w) || std::strchr("()[]&|!=<>+-*/,\"'~#?", w))
                         break;
                     if (w == '$' && i + 1 < n && str[i + 1] == '{')
                         break;
@@ -3761,7 +3953,7 @@ bool LogicBlock::tokenize(std::string_view str, std::vector<Token> &tokens, std:
                 i += 3;
                 continue;
             }
-            if (std::isspace((unsigned char)w) || std::strchr("()[]&|!=<>+-*/,\"'~", w))
+            if (std::isspace((unsigned char)w) || std::strchr("()[]&|!=<>+-*/,\"'~#?", w))
                 break;
             if (w == '.' && (!numeric || (i + 1 < n && (std::isalpha((unsigned char)str[i + 1]) || str[i + 1] == '_'))))
                 break;
@@ -3823,14 +4015,26 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
                 std::string_view inner = std::string_view(value).substr(1, value.length() - 2);
                 return std::make_shared<FlagValueNode>(Value(unescapeStringLiteral(inner)));
             }
-            if (value.length() >= 4 && value.compare(0, 3, "$!{") == 0 && value.back() == '}')
-                return std::make_shared<FlagRefNode>(value.substr(3, value.length() - 4), true, column, column + value.size() - 1);
-            if (value.length() >= 3 && value[0] == '$' && value[1] == '{' && value.back() == '}')
-                return std::make_shared<FlagRefNode>(value.substr(2, value.length() - 3), false, column, column + value.size() - 1);
+            auto contextRef = [&](std::string_view name, bool silent) -> OperationNodePtr {
+                const std::string* key = name.size() == 1 ? ectxKey().name : contextKey(name.substr(1)).name;
+                return std::make_shared<ContextRefNode>(key, silent, column, column + value.size() - 1);
+            };
+            if (value.length() >= 4 && value.compare(0, 3, "$!{") == 0 && value.back() == '}') {
+                std::string_view inner = std::string_view(value).substr(3, value.length() - 4);
+                if (!inner.empty() && inner[0] == '~')
+                    return contextRef(inner, true);
+                return std::make_shared<FlagRefNode>(std::string(inner), true, column, column + value.size() - 1);
+            }
+            if (value.length() >= 3 && value[0] == '$' && value[1] == '{' && value.back() == '}') {
+                std::string_view inner = std::string_view(value).substr(2, value.length() - 3);
+                if (!inner.empty() && inner[0] == '~')
+                    return contextRef(inner, false);
+                return std::make_shared<FlagRefNode>(std::string(inner), false, column, column + value.size() - 1);
+            }
             if (value == "~")
                 return std::make_shared<TildeNode>(column);
-            if (value == "ectx")
-                return std::make_shared<ContextRefNode>(column, column + 3);
+            if (value[0] == '~')
+                return contextRef(value, false);
             if (std::isalpha((unsigned char)value[0]) || value[0] == '_')
                 return std::make_shared<FlagRefNode>(value, false, column, column + value.size() - 1);
             reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column + value.size() - 1,
@@ -3910,6 +4114,8 @@ LogicBlock::OperationNodePtr LogicBlock::Token::toOperationNode(size_t column) c
             return std::make_shared<LogicalAndOperatorNode>();
         case LOGICAL_OR:
             return std::make_shared<LogicalOrOperatorNode>();
+        case FALLBACK:
+            return std::make_shared<FallbackNode>();
         case NOT:
             return std::make_shared<NotOperatorNode>();
         case EQUALS:
@@ -3976,18 +4182,19 @@ struct LogicBlock::Parser {
     static int precedence(Token::TokenType type)
     {
         switch (type) {
-            case Token::LOGICAL_OR: return 1;
-            case Token::LOGICAL_AND: return 2;
+            case Token::FALLBACK: return 1;
+            case Token::LOGICAL_OR: return 2;
+            case Token::LOGICAL_AND: return 3;
             case Token::EQUALS:
-            case Token::NOT_EQUALS: return 3;
+            case Token::NOT_EQUALS: return 4;
             case Token::LESS_THAN:
             case Token::GREATER_THAN:
             case Token::LESS_THAN_OR_EQUAL:
-            case Token::GREATER_THAN_OR_EQUAL: return 4;
+            case Token::GREATER_THAN_OR_EQUAL: return 5;
             case Token::ADD:
-            case Token::SUBTRACT: return 5;
+            case Token::SUBTRACT: return 6;
             case Token::MULTIPLY:
-            case Token::DIVIDE: return 6;
+            case Token::DIVIDE: return 7;
             default: return -1;
         }
     }
@@ -4012,7 +4219,7 @@ struct LogicBlock::Parser {
                 break;
 
             size_t opIdx = i++;
-            OperationNodePtr rhs = parseExpression(p + 1);
+            OperationNodePtr rhs = parseExpression(tokens[opIdx].type == Token::FALLBACK ? p : p + 1);
             if (!rhs)
                 return nullptr;
             OperationNodePtr node = makeNode(opIdx);
@@ -4128,6 +4335,10 @@ struct LogicBlock::Parser {
                 size_t ns = s, ne = piece.colon;
                 trim(ns, ne);
                 std::string_view name = all.substr(ns, ne - ns);
+                if (!name.empty() && name[0] == '~') {
+                    name.remove_prefix(1);
+                    ns++;
+                }
                 bool valid = !name.empty() && (std::isalpha((unsigned char)name[0]) || name[0] == '_');
                 for (size_t k = 0; valid && k < name.size(); k++) {
                     if (name[k] == '-' && k + 2 < name.size() && name[k + 1] == '-' && isIdentifierChar(name[k + 2])) {
@@ -4296,11 +4507,6 @@ LogicBlock::Value LogicBlock::FlagRefNode::evaluate() const
         Value result;
         bool ok = runSilently([&] {
             FlagData* flag = resolve();
-            if ((!flag || flag->type == FlagData::ENTITY) && contextCount)
-                if (const ContextEntry* entry = findContext(contextName)) {
-                    result = Value::borrow(entry->entity);
-                    return;
-                }
             if (!flag) {
                 vError.success = false;
                 return;
@@ -4311,10 +4517,6 @@ LogicBlock::Value LogicBlock::FlagRefNode::evaluate() const
     }
 
     FlagData* flag = resolve();
-    if ((!flag || flag->type == FlagData::ENTITY) && contextCount) [[unlikely]]
-        if (const ContextEntry* entry = findContext(contextName))
-            return Value::borrow(entry->entity);
-
     if (!flag) {
         reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, column, columnEnd, name);
         return Value(false);
@@ -4334,6 +4536,19 @@ LogicBlock::OperationNodePtr LogicBlock::compileTree(std::string_view expression
 
 LogicBlock::OperationNodePtr LogicBlock::foldConstants(const OperationNodePtr& node)
 {
+    if (node->nodeType == OperationNode::FALLBACK) {
+        OperationNodePtr& left = node->children[0];
+        OperationNodePtr right = foldConstants(node->children[1]);
+        if (!runSilently([&] { left = foldConstants(left); }))
+            return right;
+        if (dynamic_cast<const FlagValueNode*>(left.get()))
+            return left;
+        left->parent = node;
+        node->children[1] = right;
+        right->parent = node;
+        return node;
+    }
+
     for (OperationNodePtr& child : node->children) {
         child = foldConstants(child);
         child->parent = node;
@@ -5659,7 +5874,10 @@ struct LogicBlock::LogicBytecode::Builder {
         }
 
         if (auto context = dynamic_cast<const ContextRefNode*>(n)) {
-            emit(LOAD_ECTX, 0, 0, { static_cast<uint32_t>(context->column), static_cast<uint32_t>(context->columnEnd) });
+            out.contextKeys.push_back(context->key);
+            out.contextColumns.push_back({ static_cast<uint32_t>(context->column), static_cast<uint32_t>(context->columnEnd) });
+            emit(LOAD_CONTEXT, out.contextKeys.size() - 1, context->silent ? 1 : 0,
+                { static_cast<uint32_t>(context->column), static_cast<uint32_t>(context->columnEnd) });
             push();
             return;
         }
@@ -5745,6 +5963,17 @@ struct LogicBlock::LogicBytecode::Builder {
             return;
         }
 
+        if (n->nodeType == OperationNode::FALLBACK) {
+            emit(TRY);
+            push();
+            generate(node->children[0]);
+            size_t toEnd = emit(CATCH);
+            depth -= 2;
+            generate(node->children[1]);
+            patch(toEnd);
+            return;
+        }
+
         if (n->nodeType == OperationNode::CONDITIONAL) {
             generate(node->children[0]);
             size_t toElse = emit(JUMP_IF_FALSE);
@@ -5810,8 +6039,29 @@ bool LogicBytecode::build(const OperationNodePtr& root)
     contextColumns.shrink_to_fit();
     accessTable.shrink_to_fit();
     Opcode first = program[0].op;
-    lone = program.size() == 2 && (first <= LOAD_FLAG_SILENT || first == LOAD_TILDE || first == LOAD_ECTX);
+    lone = program.size() == 2 && (first <= LOAD_FLAG_SILENT || first == LOAD_TILDE || first == LOAD_CONTEXT);
     return true;
+}
+
+namespace {
+
+[[gnu::noinline]] void beginFallback(LogicBlock::Value& marker)
+{
+    marker = LogicBlock::Value(vError.success);
+    vError.success = true;
+    ErrorInfos::silenced++;
+}
+
+[[gnu::noinline]] bool endFallback(LogicBlock::Value& marker, LogicBlock::Value& result)
+{
+    ErrorInfos::silenced--;
+    bool ok = vError.success;
+    vError.success = marker.b;
+    if (ok)
+        marker = std::move(result);
+    return ok;
+}
+
 }
 
 inline FlagData* LogicBytecode::cachedFlag(const FlagEntry& entry) const
@@ -5820,8 +6070,6 @@ inline FlagData* LogicBytecode::cachedFlag(const FlagEntry& entry) const
     Flag* cached = entry.slot.load(std::memory_order_acquire);
     if (!cached || entry.generation.load(std::memory_order_acquire) != generation) [[unlikely]] {
         cached = &Flags::getFlag(entry.name);
-        if (!cached->flag)
-            return nullptr;
         entry.slot.store(cached, std::memory_order_release);
         entry.generation.store(generation, std::memory_order_release);
     }
@@ -5844,7 +6092,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
     const Instruction* begin = program.data();
     const Instruction* ip = begin;
 
-    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_TILDE == 0x21 && LOAD_ECTX == 0x22 && ACCESS == 0x25, "dispatch table must match the opcode values");
+    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_TILDE == 0x21 && LOAD_CONTEXT == 0x22 && ACCESS == 0x25 && CATCH == 0x27, "dispatch table must match the opcode values");
     static void* const dispatch[] = {
         &&op_INVALID,
         &&op_RETURN,
@@ -5858,7 +6106,8 @@ LogicBlock::Value LogicBytecode::evaluate() const
         &&op_ADD_CONST, &&op_SUB_CONST, &&op_MUL_CONST, &&op_DIV_CONST,
         &&op_EQ_CONST, &&op_NE_CONST, &&op_LT_CONST, &&op_LE_CONST, &&op_GT_CONST, &&op_GE_CONST,
         &&op_LOAD_TILDE,
-        &&op_LOAD_ECTX, &&op_CONTEXT_PUSH, &&op_CONTEXT_POP, &&op_ACCESS,
+        &&op_LOAD_CONTEXT, &&op_CONTEXT_PUSH, &&op_CONTEXT_POP, &&op_ACCESS,
+        &&op_TRY, &&op_CATCH,
     };
 #define VM_OP(name) op_##name:
 #define VM_NEXT() goto *dispatch[(++ip)->op]
@@ -5882,7 +6131,7 @@ LogicBlock::Value LogicBytecode::evaluate() const
     }
     VM_OP(LOAD_FLAG_SILENT) v[top++] = readFlag(ip - begin, true); VM_NEXT();
     VM_OP(LOAD_TILDE) v[top++] = evaluateTilde(columns[ip - begin].first); VM_NEXT();
-    VM_OP(LOAD_ECTX) v[top++] = loadEctx(ip - begin); VM_NEXT();
+    VM_OP(LOAD_CONTEXT) v[top++] = loadContext(ip - begin); VM_NEXT();
     VM_OP(CONTEXT_PUSH)
         top -= ip->count;
         pushContextValues(&contextKeys[ip->arg], &contextColumns[ip->arg], v + top, ip->count);
@@ -5950,6 +6199,15 @@ LogicBlock::Value LogicBytecode::evaluate() const
         top = base + 1;
         VM_NEXT();
     }
+
+    VM_OP(TRY) beginFallback(v[top++]); VM_NEXT();
+    VM_OP(CATCH)
+        if (endFallback(v[top - 2], v[top - 1])) {
+            top--;
+            ip += ip->arg - 1;
+        } else
+            top -= 2;
+        VM_NEXT();
 
     VM_OP(RETURN) return std::move(v[top - 1]);
 
@@ -6064,16 +6322,19 @@ LogicBlock::Value LogicBytecode::single() const
         case LOAD_CONST: return constants[first.arg];
         case LOAD_FLAG: return loadFlag(0, first.arg);
         case LOAD_FLAG_SILENT: return readFlag(0, true);
-        case LOAD_ECTX: return loadEctx(0);
+        case LOAD_CONTEXT: return loadContext(0);
         default: return evaluateTilde(columns[0].first);
     }
 }
 
-LogicBlock::Value LogicBytecode::loadEctx(size_t pc) const
+LogicBlock::Value LogicBytecode::loadContext(size_t pc) const
 {
-    if (const ContextEntry* entry = findContext(ectxKey().name))
+    const Instruction& instruction = program[pc];
+    const std::string* key = contextKeys[instruction.arg];
+    if (const ContextEntry* entry = findContext(key))
         return Value::borrow(entry->entity);
-    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, columns[pc].first, columns[pc].second, "'ectx' outside a context");
+    if (!instruction.count)
+        missingContext(key, columns[pc].first, columns[pc].second);
     return Value::nullEntity();
 }
 
@@ -6086,11 +6347,6 @@ LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent, size_t index) 
         Value result;
         bool ok = runSilently([&] {
             FlagData* flag = resolve();
-            if ((!flag || flag->type == FlagData::ENTITY) && contextCount)
-                if (const ContextEntry* context = findContext(entry.contextName)) {
-                    result = Value::borrow(context->entity);
-                    return;
-                }
             if (!flag) {
                 vError.success = false;
                 return;
@@ -6101,12 +6357,9 @@ LogicBlock::Value LogicBytecode::readFlag(size_t pc, bool silent, size_t index) 
     }
 
     FlagData* flag = resolve();
-    if ((!flag || flag->type == FlagData::ENTITY) && contextCount) [[unlikely]]
-        if (const ContextEntry* context = findContext(entry.contextName))
-            return Value::borrow(context->entity);
-
     if (!flag) {
-        reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, columns[pc].first, columns[pc].second, entry.name);
+        if (!failSilenced(ErrorInfos::ErrorType::UNKNOWN_FLAG))
+            reportError(ErrorInfos::ErrorType::UNKNOWN_FLAG, columns[pc].first, columns[pc].second, entry.name);
         return Value(false);
     }
     return Value::fromFlag(*flag);
@@ -6130,6 +6383,8 @@ LogicBlock::Value LogicBytecode::call(size_t pc, Value* args) const
     }
 
     if (!func) {
+        if (failSilenced(ErrorInfos::ErrorType::FUNCTION_CALL_ERROR_COUNT))
+            return Value(0);
         auto it = functions.find(entry.name);
         if (it == functions.end()) {
             reportError(ErrorInfos::ErrorType::UNKNOWN_FUNCTION, columnStart, columnEnd, entry.name);

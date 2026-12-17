@@ -1,5 +1,7 @@
 #pragma once
 
+constexpr const char* FLAGS_LANGUAGE_VERSION = "1.0";
+
 #include "AssetManager.hpp"
 #include "Globals.hpp"
 #include "MappedEnum.hpp"
@@ -27,6 +29,10 @@ class Entity;
 typedef std::shared_ptr<Entity> EntityRef;
 const char* getEntityName(EntityRef ent);
 EntityRef entityRef(Entity& ent);
+
+std::string expandFileSymbol(std::string_view expression, const std::string& stem);
+std::string expandFileSymbolInName(std::string_view name, const std::string& stem);
+std::string expandFileSymbolInTemplate(std::string_view text, const std::string& stem);
 
 struct LogicOrigin {
     std::string file;
@@ -308,8 +314,28 @@ struct ScriptFlag : ScriptFlagBase {
     }
 };
 
+template <typename T>
+class FlagValue {
+    T v;
+
+public:
+    FlagValue(const T& value) : v(value) {}
+    FlagValue(const FlagValue&) = delete;
+    FlagValue& operator=(const FlagValue& other) { return *this = other.v; }
+    FlagValue& operator=(const T& value)
+    {
+        v = value;
+        FlagData::invalidateHookCache();
+        return *this;
+    }
+    void set(const T& value) { *this = value; }
+    const T& get() const { return v; }
+    operator const T&() const { return v; }
+    const T* operator->() const { return &v; }
+};
+
 struct IntFlag : FlagData {
-    int value;
+    FlagValue<int> value;
 
     IntFlag(int v)
         : FlagData(INT)
@@ -339,7 +365,7 @@ struct IntScriptFlag : ScriptFlag<int> {
 };
 
 struct FloatFlag : FlagData {
-    float value;
+    FlagValue<float> value;
 
     FloatFlag(float v)
         : FlagData(FLOAT)
@@ -366,7 +392,7 @@ struct FloatScriptFlag : ScriptFlag<float> {
 };
 
 struct StrFlag : FlagData {
-    std::string value;
+    FlagValue<std::string> value;
 
     StrFlag(const std::string& v)
         : FlagData(STRING)
@@ -379,7 +405,7 @@ struct StrFlag : FlagData {
         try {
             return std::stoi(value);
         } catch (...) {
-            WARNING_MESSAGE("Failed to convert string to int: ", value);
+            WARNING_MESSAGE("Failed to convert string to int: ", value.get());
             return 0;
         }
     }
@@ -389,7 +415,7 @@ struct StrFlag : FlagData {
         try {
             return std::stof(value);
         } catch (...) {
-            WARNING_MESSAGE("Failed to convert string to float: ", value);
+            WARNING_MESSAGE("Failed to convert string to float: ", value.get());
             return 0.0f;
         }
     }
@@ -399,7 +425,7 @@ struct StrFlag : FlagData {
     bool raw_bool() override
     {
         WARNING_MESSAGE("Converting string to bool, this is probably not what you want, returning true if not empty");
-        return !value.empty();
+        return !value->empty();
     }
 };
 
@@ -451,7 +477,7 @@ struct StrScriptFlag : ScriptFlag<std::string> {
 };
 
 struct BoolFlag : FlagData {
-    bool value;
+    FlagValue<bool> value;
 
     BoolFlag(bool v)
         : FlagData(BOOL)
@@ -484,7 +510,7 @@ bool parseVector(std::string_view text, float* components, int count);
 
 template <typename T, FlagData::Type TYPE>
 struct VectorFlag : FlagData {
-    T value;
+    FlagValue<T> value;
 
     VectorFlag(const T& v)
         : FlagData(TYPE)
@@ -497,10 +523,10 @@ struct VectorFlag : FlagData {
     std::string raw_string() override
     {
         if constexpr (TYPE == QUAT) {
-            float c[4] = { value.w, value.x, value.y, value.z };
+            float c[4] = { value->w, value->x, value->y, value->z };
             return formatVector(c, 4);
         } else
-            return formatVector(&value[0], (int)T::length());
+            return formatVector(&value.get()[0], (int)T::length());
     }
     bool raw_bool() override { return false; }
 };
@@ -1216,7 +1242,8 @@ private:
             LOGICAL_OR,
             CONDITIONAL,
             ACCESS,
-            CONTEXT
+            CONTEXT,
+            FALLBACK
         } nodeType;
 
         std::vector<std::shared_ptr<OperationNode>> children;
@@ -1259,14 +1286,12 @@ private:
 
     struct FlagRefNode : OperationNode {
         std::string name;
-        const std::string* contextName;
         bool silent;
         size_t column;
         size_t columnEnd;
 
         FlagRefNode(const std::string& flagName, bool isSilent, size_t start, size_t end)
             : name(flagName)
-            , contextName(contextKey(flagName).name)
             , silent(isSilent)
             , column(start)
             , columnEnd(end)
@@ -1296,11 +1321,15 @@ private:
     };
 
     struct ContextRefNode : OperationNode {
+        const std::string* key;
+        bool silent;
         size_t column;
         size_t columnEnd;
 
-        ContextRefNode(size_t start, size_t end)
-            : column(start)
+        ContextRefNode(const std::string* contextKey, bool isSilent, size_t start, size_t end)
+            : key(contextKey)
+            , silent(isSilent)
+            , column(start)
             , columnEnd(end)
         {
             nodeType = VALUE;
@@ -1440,6 +1469,16 @@ private:
         Value evaluate() const override;
     };
 
+    struct FallbackNode : OperationNode {
+        FallbackNode()
+        {
+            nodeType = FALLBACK;
+            expectedChildren = 2;
+        }
+
+        Value evaluate() const override;
+    };
+
     struct ConditionalNode : OperationNode {
         ConditionalNode()
         {
@@ -1453,6 +1492,7 @@ private:
     struct AccessNode : OperationNode {
 
         std::vector<std::string> accessTokens; 
+        std::vector<bool> safe;
 
         std::vector<VulpineBind<FlagOperator>::Branching *> accessPaths[FlagData::NONE];
         VulpineBind<FlagOperator>::Node* baseNodes[FlagData::NONE] = {};
@@ -1469,6 +1509,7 @@ private:
 
         Value evaluate() const override;
         Value apply(Value& base) const;
+        Value missing(FlagData::Type base) const;
     };
 
     class Token {
@@ -1495,7 +1536,8 @@ private:
             THEN,
             ELSE,
             ACCESS_MEMBER,
-            CONTEXT
+            CONTEXT,
+            FALLBACK
         );
 
         TokenType type;
@@ -1570,10 +1612,12 @@ public:
 
             LOAD_TILDE         = 0x21,
 
-            LOAD_ECTX          = 0x22,
+            LOAD_CONTEXT       = 0x22,
             CONTEXT_PUSH       = 0x23,
             CONTEXT_POP        = 0x24,
             ACCESS             = 0x25,
+            TRY                = 0x26,
+            CATCH              = 0x27,
         };
 
         bool build(const OperationNodePtr& root);
@@ -1599,10 +1643,8 @@ public:
             mutable std::atomic<Flag*> slot { nullptr };
             mutable std::atomic<uint32_t> generation { 0 };
 
-            const std::string* contextName;
-
-            FlagEntry(std::string n) : name(std::move(n)), contextName(contextKey(name).name) {}
-            FlagEntry(const FlagEntry& other) : name(other.name), contextName(other.contextName) {}
+            FlagEntry(std::string n) : name(std::move(n)) {}
+            FlagEntry(const FlagEntry& other) : name(other.name) {}
         };
 
         struct FunctionEntry {
@@ -1680,7 +1722,7 @@ public:
         Value readFlag(size_t pc, bool silent, size_t index) const;
         Value loadFlag(size_t pc, size_t index) const;
         Value single() const;
-        Value loadEctx(size_t pc) const;
+        Value loadContext(size_t pc) const;
         Value call(size_t pc, Value* args) const;
     };
 

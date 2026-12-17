@@ -41,6 +41,7 @@ static const char* memberKindName(VulpineBind<FlagOperator>::Branching::Kind kin
 
 void LogicBlock::dumpDeclarations(nlohmann::json& out)
 {
+    out["languageVersion"] = FLAGS_LANGUAGE_VERSION;
     nlohmann::json functionList = nlohmann::json::array();
     for (const auto& [name, overloads] : functions) {
         for (const Function& f : overloads) {
