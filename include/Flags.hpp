@@ -25,6 +25,24 @@
 
 class Entity;
 typedef std::shared_ptr<Entity> EntityRef;
+const char* getEntityName(EntityRef ent);
+EntityRef entityRef(Entity& ent);
+
+struct LogicOrigin {
+    std::string file;
+    int line = 1;
+};
+using LogicOriginPtr = std::shared_ptr<const LogicOrigin>;
+
+LogicOriginPtr& loadingOrigin();
+
+struct LogicOriginScope {
+    LogicOriginPtr previous;
+    LogicOriginScope(LogicOriginPtr origin) : previous(std::move(loadingOrigin())) { loadingOrigin() = std::move(origin); }
+    ~LogicOriginScope() { loadingOrigin() = std::move(previous); }
+    LogicOriginScope(const LogicOriginScope&) = delete;
+    LogicOriginScope& operator=(const LogicOriginScope&) = delete;
+};
 
 extern thread_local
     struct ErrorInfos
@@ -53,6 +71,7 @@ extern thread_local
         } errorType;
 
         std::string* fileName;
+        const LogicOrigin* origin;
 
         const char* LineContent;
         int lineNumber;
@@ -74,6 +93,7 @@ extern thread_local
             success = other.success;
             errorType = other.errorType;
             fileName = other.fileName;
+            origin = other.origin;
             LineContent = other.LineContent;
             lineNumber = other.lineNumber;
             column_start = other.column_start;
@@ -92,6 +112,7 @@ extern thread_local
 
         void clear();
         void printError() const;
+        std::string location(int line) const;
     }
 vError
 ;
@@ -100,6 +121,7 @@ struct ErrorContextScope {
     bool success;
     ErrorInfos::ErrorType errorType;
     std::string* fileName;
+    const LogicOrigin* origin;
     const char* lineContent;
     int lineNumber;
     size_t columnStart;
@@ -107,7 +129,7 @@ struct ErrorContextScope {
     std::string* messageExtra;
     void* lazyScope;
 
-    ErrorContextScope(const char* content, std::string* fileName = nullptr);
+    ErrorContextScope(const char* content, std::string* fileName = nullptr, const LogicOrigin* origin = nullptr);
     ~ErrorContextScope();
     ErrorContextScope(const ErrorContextScope&) = delete;
     ErrorContextScope& operator=(const ErrorContextScope&) = delete;
@@ -167,6 +189,7 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     static std::shared_ptr<FlagData> MakeFlag(const vec4& value);
     static std::shared_ptr<FlagData> MakeFlag(const quat& value);
     static std::shared_ptr<FlagData> MakeFlag(const EntityRef& value);
+    static std::shared_ptr<FlagData> MakeFlag(Entity& value) { return MakeFlag(entityRef(value)); }
     static std::shared_ptr<FlagData> MakeLogicFlag(Type type, const std::string& logicBlock);
 
     static std::shared_ptr<FlagData> MakeTemplateFlag(const std::string& text);
@@ -186,6 +209,7 @@ struct FlagData : std::enable_shared_from_this<FlagData> {
     FlagData& operator=(const vec4& v);
     FlagData& operator=(const quat& v);
     FlagData& operator=(EntityRef v);
+    FlagData& operator=(Entity& v) { return *this = entityRef(v); }
     template <typename T>
     FlagData& operator=(const ScriptNameWrapper& v);
 
@@ -382,9 +406,12 @@ struct StrFlag : FlagData {
 struct StrTemplateFlag : StrFlag {
     StrTemplateFlag(const std::string& text)
         : StrFlag(text)
+        , origin(loadingOrigin())
     {
         isTemplate = true;
     }
+
+    LogicOriginPtr origin;
 
     std::string raw_string() override;
     int raw_int() override;
@@ -511,11 +538,13 @@ typedef VectorScriptFlag<quat, FlagData::QUAT> QuatScriptFlag;
 
 struct EntityFlag : FlagData {
     EntityFlag(EntityRef v);
+    EntityFlag(Entity& v) : EntityFlag(entityRef(v)) {}
     ~EntityFlag() override;
 
     EntityRef get();
     const EntityRef* borrow();
     void set(EntityRef v);
+    void set(Entity& v) { set(entityRef(v)); }
 
     int raw_int() override { return 0; }
     float raw_float() override { return 0.0f; }
@@ -621,6 +650,7 @@ struct Flag {
     Flag& operator=(const vec3& v) { return assignValue(FlagData::VEC3, v); }
     Flag& operator=(const vec4& v) { return assignValue(FlagData::VEC4, v); }
     Flag& operator=(const quat& v) { return assignValue(FlagData::QUAT, v); }
+    Flag& operator=(Entity& v) { return *this = entityRef(v); }
     Flag& operator=(EntityRef v)
     {
         if (flag && flag->type == FlagData::ENTITY) {
@@ -712,6 +742,7 @@ public:
     static Flag& flag(const std::string& name) { return getFlag(name); }
     static FlagData* tryFlag(const std::string& name);
     static bool exists(const std::string& name) { return tryFlag(name) != nullptr; }
+    static bool remove(const std::string& name);
     Flag& flagLocal(const std::string& name) { return getFlagLocal(name); }
 
     static bool addHook(const std::string& name, const std::string& target, const std::string& expression, int priority = HookPriority::Default, const std::string& group = "");
@@ -873,6 +904,7 @@ public:
         Value(const vec4& v);
         Value(const quat& v);
         Value(EntityRef v);
+        Value(Entity& v) : Value(entityRef(v)) {}
 
         static Value borrow(const vec3* v) { Value r; r.type = FlagData::VEC3; r.v3 = v; return r; }
         static Value borrow(const vec4* v) { Value r; r.type = FlagData::VEC4; r.v4 = v; return r; }
@@ -1123,9 +1155,16 @@ public:
 
     class ContextScope {
     public:
+        struct Entry {
+            EntityRef ref;
+            Entry(EntityRef r) : ref(std::move(r)) {}
+            Entry(Entity& e) : ref(entityRef(e)) {}
+        };
+
         explicit ContextScope(EntityRef ectx);
-        ContextScope(std::initializer_list<std::pair<ContextKey, EntityRef>> entries);
-        ContextScope(std::initializer_list<std::pair<std::string_view, EntityRef>> entries);
+        explicit ContextScope(Entity& ectx) : ContextScope(entityRef(ectx)) {}
+        ContextScope(std::initializer_list<std::pair<ContextKey, Entry>> entries);
+        ContextScope(std::initializer_list<std::pair<std::string_view, Entry>> entries);
         ContextScope(const std::unordered_map<std::string, EntityRef>& entries);
         ~ContextScope();
         ContextScope(const ContextScope&) = delete;
@@ -1663,6 +1702,7 @@ public:
         Expression() = default;
 
         std::string source;
+        LogicOriginPtr origin;
         OperationNodePtr root;
         LogicBytecode bytecode;
         bool valid = false;
@@ -1686,7 +1726,7 @@ public:
 
     static std::string expand(const std::string& text, std::string* filename = nullptr);
 
-    static std::string expandTemplate(const std::string& text);
+    static std::string expandTemplate(const std::string& text, const LogicOrigin* origin = nullptr);
 
     static void parse_string(std::string& str, std::string* filename = nullptr);
     static FlagDataPtr parse_substring(const std::string& str, size_t idx_start, size_t idx_end);
@@ -1698,9 +1738,12 @@ public:
 struct LogicFlag : FlagData {
     LogicFlag(Type t, const std::string& logic)
         : FlagData(t, false, true)
+        , origin(loadingOrigin())
         , logicBlock(logic)
     {
     }
+
+    LogicOriginPtr origin;
 
     std::string getLogicBlock() const;
     void setLogicBlock(const std::string& logic);
@@ -1751,5 +1794,3 @@ struct BoolLogicFlag : LogicFlag {
     {
     }
 };
-
-const char* getEntityName(const EntityRef& ent);

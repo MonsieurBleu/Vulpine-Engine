@@ -15,8 +15,17 @@
 #include <cstring>
 #include <cstdlib>
 #include <iostream>
+#include <filesystem>
+#ifndef _WIN32
+#include <stacktrace>
+#endif
 
 thread_local ErrorInfos vError;
+LogicOriginPtr& loadingOrigin()
+{
+    thread_local LogicOriginPtr origin;
+    return origin;
+}
 
 template <>
 std::shared_ptr<FlagData> FlagData::MakeFlagFromScript<int>(const std::string& scriptName);
@@ -184,7 +193,7 @@ FlagDataPtr FlagData::MakeFlagFromLogicBlock<bool>(const std::string& logicBlock
 
 std::string StrTemplateFlag::raw_string()
 {
-    return LogicBlock::expandTemplate(value);
+    return LogicBlock::expandTemplate(value, origin.get());
 }
 
 int StrTemplateFlag::raw_int()
@@ -289,6 +298,15 @@ Flag& Flags::getFlag(const std::string& name) {
     if (!slot->flag)
         noteMissingFlag(name, *slot);
     return *slot;
+}
+
+bool Flags::remove(const std::string& name)
+{
+    Flag* slot = existingSlot(name);
+    if (!slot || !slot->flag)
+        return false;
+    slot->setData(nullptr);
+    return true;
 }
 
 FlagData* Flags::tryFlag(const std::string& name)
@@ -658,6 +676,19 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
 
     data.filewatcher = Filewatcher(buff->getSource());
 
+    const std::string source = buff->getSource();
+    size_t scanned = 0;
+    int line = 1;
+    auto originOf = [&](const char* token) -> LogicOriginPtr {
+        if (!buff->data || token < buff->data || token > buff->data + buff->getSize())
+            return nullptr;
+        size_t offset = size_t(token - buff->data);
+        for (; scanned < offset; scanned++)
+            if (buff->originalData[scanned] == '\n')
+                line++;
+        return std::make_shared<LogicOrigin>(LogicOrigin { source, line });
+    };
+
     // buff->read();
 
     const char* name = buff->read();
@@ -678,6 +709,7 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 if (strcmp(typeStr, "TEMPLATE") == 0) {
                     std::string templateName = buff->read();
                     const char* templateText = buff->read();
+                    LogicOriginScope origin(originOf(templateText));
                     data.setTemplateFlag(templateName, std::string(templateText));
                     continue;
                 }
@@ -698,8 +730,10 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     buff->read();
                 bool isLogicBlock = false;
                 std::string logicBlockStr;
+                LogicOriginScope origin(nullptr);
                 if (valueStr[0] == '$' && valueStr[1] == '(')
                 {
+                    loadingOrigin() = originOf(valueStr);
                     isLogicBlock = true;
                     logicBlockStr = std::string(valueStr);
 
@@ -812,13 +846,16 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                 }
                 std::string hookName = buff->read();
                 std::string target = buff->read();
-                std::string expression = buff->read();
+                const char* expressionToken = buff->read();
+                std::string expression = expressionToken;
                 int priority = HookPriority::Default;
                 if (!(expression.size() >= 2 && expression[0] == '$' && expression[1] == '(')) {
                     if (!HookPriority::parse(expression, priority))
                         WARNING_MESSAGE("Invalid priority '" + expression + "' in hook '" + hookName + "'");
-                    expression = buff->read();
+                    expressionToken = buff->read();
+                    expression = expressionToken;
                 }
+                LogicOriginScope origin(originOf(expressionToken));
                 if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
                     expression = expression.substr(2, expression.size() - 3);
                 if (!Flags::addHook(hookName, target, expression, priority))
@@ -1063,6 +1100,7 @@ FlagDataPtr FlagData::clone()
     }
     else if (isLogicBlock)
     {
+        LogicOriginScope scope(static_cast<LogicFlag*>(this)->origin);
         switch (type) {
             case INT:
                 return FlagData::MakeFlagFromLogicBlock<int>(static_cast<LogicFlag*>(this)->getLogicBlock());
@@ -1078,7 +1116,7 @@ FlagDataPtr FlagData::clone()
     }
     else if (isTemplate)
     {
-
+        LogicOriginScope scope(static_cast<StrTemplateFlag*>(this)->origin);
         return FlagData::MakeTemplateFlag(static_cast<StrTemplateFlag*>(this)->value);
     }
     else {
@@ -1125,11 +1163,13 @@ struct LazyErrorScope {
     bool prepared = false;
     ErrorInfos::ErrorType errorType;
     std::string* fileName;
+    const LogicOrigin* origin;
     const char* lineContent;
     int lineNumber;
     std::string* messageExtra;
+    const LogicOrigin* contentOrigin;
 
-    LazyErrorScope(const char* text, std::string* fileName);
+    LazyErrorScope(const char* text, std::string* fileName, const LogicOrigin* contentOrigin);
     ~LazyErrorScope();
     LazyErrorScope(const LazyErrorScope&) = delete;
     LazyErrorScope& operator=(const LazyErrorScope&) = delete;
@@ -1137,13 +1177,14 @@ struct LazyErrorScope {
 
 thread_local LazyErrorScope* lazyErrorScope = nullptr;
 
-[[gnu::always_inline]] inline LazyErrorScope::LazyErrorScope(const char* text, std::string* name)
+[[gnu::always_inline]] inline LazyErrorScope::LazyErrorScope(const char* text, std::string* name, const LogicOrigin* textOrigin)
     : content(text)
     , file(name)
     , previous(lazyErrorScope)
     , columnStart(vError.column_start)
     , columnEnd(vError.column_end)
     , success(vError.success)
+    , contentOrigin(textOrigin)
 {
     vError.success = true;
     vError.column_start = 1;
@@ -1156,6 +1197,7 @@ thread_local LazyErrorScope* lazyErrorScope = nullptr;
     if (prepared) [[unlikely]] {
         vError.errorType = errorType;
         vError.fileName = fileName;
+        vError.origin = origin;
         vError.LineContent = lineContent;
         vError.lineNumber = lineNumber;
         vError.messageExtra = messageExtra;
@@ -1176,20 +1218,23 @@ void prepareErrorContext()
     scope->prepared = true;
     scope->errorType = vError.errorType;
     scope->fileName = vError.fileName;
+    scope->origin = vError.origin;
     scope->lineContent = vError.LineContent;
     scope->lineNumber = vError.lineNumber;
     scope->messageExtra = vError.messageExtra;
     vError.errorType = ErrorInfos::ErrorType::NONE;
     vError.fileName = scope->file;
+    vError.origin = scope->contentOrigin;
     vError.LineContent = scope->content;
     vError.lineNumber = 0;
     vError.messageExtra = nullptr;
 }
 
-ErrorContextScope::ErrorContextScope(const char* content, std::string* file)
+ErrorContextScope::ErrorContextScope(const char* content, std::string* file, const LogicOrigin* contentOrigin)
     : success(vError.success)
     , errorType(vError.errorType)
     , fileName(vError.fileName)
+    , origin(vError.origin)
     , lineContent(vError.LineContent)
     , lineNumber(vError.lineNumber)
     , columnStart(vError.column_start)
@@ -1201,6 +1246,7 @@ ErrorContextScope::ErrorContextScope(const char* content, std::string* file)
     vError.success = true;
     vError.errorType = ErrorInfos::ErrorType::NONE;
     vError.fileName = file;
+    vError.origin = contentOrigin;
     vError.lineNumber = 0;
     vError.LineContent = content;
     vError.column_start = 1;
@@ -1214,6 +1260,7 @@ ErrorContextScope::~ErrorContextScope()
     vError.success = success;
     vError.errorType = errorType;
     vError.fileName = fileName;
+    vError.origin = origin;
     vError.LineContent = lineContent;
     vError.lineNumber = lineNumber;
     vError.column_start = columnStart;
@@ -1384,11 +1431,11 @@ bool runTrackingErrors(F&& f)
 }
 
 template <typename F>
-[[gnu::always_inline]] inline bool runInLazyContext(const char* text, std::string* fileName, F&& f)
+[[gnu::always_inline]] inline bool runInLazyContext(const char* text, std::string* fileName, const LogicOrigin* origin, F&& f)
 {
     bool ok;
     {
-        LazyErrorScope scope(text, fileName);
+        LazyErrorScope scope(text, fileName, origin);
         f();
         ok = vError.success;
     }
@@ -1398,11 +1445,11 @@ template <typename F>
 }
 
 template <typename F>
-bool runInContext(const char* text, std::string* fileName, F&& f)
+bool runInContext(const char* text, std::string* fileName, F&& f, const LogicOrigin* origin = nullptr)
 {
     bool ok;
     {
-        ErrorContextScope scope(text, fileName);
+        ErrorContextScope scope(text, fileName, origin);
         f();
         ok = vError.success;
     }
@@ -1909,20 +1956,20 @@ LogicBlock::ContextScope::ContextScope(EntityRef ectx)
     push(ectxKey(), inlineRefs);
 }
 
-LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<ContextKey, EntityRef>> entries)
+LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<ContextKey, Entry>> entries)
 {
     EntityRef* refs = reserve(entries.size());
-    for (const auto& [key, ref] : entries) {
-        refs[count] = ref;
+    for (const auto& [key, entry] : entries) {
+        refs[count] = entry.ref;
         push(key, refs + count);
     }
 }
 
-LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<std::string_view, EntityRef>> entries)
+LogicBlock::ContextScope::ContextScope(std::initializer_list<std::pair<std::string_view, Entry>> entries)
 {
     EntityRef* refs = reserve(entries.size());
-    for (const auto& [name, ref] : entries) {
-        refs[count] = ref;
+    for (const auto& [name, entry] : entries) {
+        refs[count] = entry.ref;
         push(contextKey(name), refs + count);
     }
 }
@@ -4342,6 +4389,7 @@ std::shared_ptr<const LogicBlock::Expression> LogicBlock::Expression::compile(st
 {
     std::shared_ptr<Expression> expression(new Expression());
     expression->source = std::move(source);
+    expression->origin = loadingOrigin();
     runInContext(expression->source.c_str(), fileName, [&] {
         OperationNodePtr root = compileTree(expression->source);
         if (!root) {
@@ -4352,7 +4400,7 @@ std::shared_ptr<const LogicBlock::Expression> LogicBlock::Expression::compile(st
         expression->valid = true;
         if (!expression->bytecode.build(root))
             expression->root = root;
-    });
+    }, expression->origin.get());
     return expression;
 }
 
@@ -4362,7 +4410,7 @@ LogicBlock::Value LogicBlock::Expression::evaluateValue(bool* success, std::stri
     Value result;
     bool ok = false;
     if (valid)
-        ok = runInLazyContext(source.c_str(), fileName, [&] { result = root ? root->evaluate() : bytecode.evaluate(); });
+        ok = runInLazyContext(source.c_str(), fileName, origin.get(), [&] { result = root ? root->evaluate() : bytecode.evaluate(); });
     else {
         vError.success = false;
         result = Value(std::string());
@@ -4409,6 +4457,7 @@ const LogicBlock::Expression* LogicFlag::getExpression()
     std::lock_guard<std::mutex> lock(compileMutex);
     e = expression.load(std::memory_order_acquire);
     if (!e) {
+        LogicOriginScope scope(origin);
         compiled.push_back(LogicBlock::Expression::compile(logicBlock));
         e = compiled.back().get();
         expression.store(e, std::memory_order_release);
@@ -4437,7 +4486,7 @@ LogicBlock::Value LogicFlag::evaluateChecked()
             reportError(ErrorInfos::ErrorType::RECURSION_LIMIT, 0, 0,
                 "logic flags nested more than " + std::to_string(LogicBlock::MAX_LOGIC_FLAG_DEPTH) +
                 " levels deep, check for logic flags that reference each other");
-        });
+        }, origin.get());
         return LogicBlock::Value::defaultFor(type);
     }
 
@@ -4558,7 +4607,7 @@ std::string LogicBlock::expand(const std::string& text, std::string* filename)
     return out;
 }
 
-std::string LogicBlock::expandTemplate(const std::string& text)
+std::string LogicBlock::expandTemplate(const std::string& text, const LogicOrigin* origin)
 {
     if (templateDepth >= MAX_TEMPLATE_DEPTH) {
         {
@@ -4580,7 +4629,7 @@ std::string LogicBlock::expandTemplate(const std::string& text)
     std::string out;
     bool ok;
     {
-        ErrorContextScope scope(text.c_str());
+        ErrorContextScope scope(text.c_str(), nullptr, origin);
         out.reserve(text.size());
         expandInto(text, out);
         ok = vError.success;
@@ -5332,11 +5381,41 @@ void ErrorInfos::clear()
     success = true;
     errorType = ErrorType::NONE;
     fileName = nullptr;
+    origin = nullptr;
     LineContent = nullptr;
     messageExtra = nullptr;
     lineNumber = -1;
     column_start = 0;
     column_end = 0;
+}
+
+namespace {
+
+std::string callerLocation()
+{
+#ifndef _WIN32
+    const auto module = std::filesystem::path(__FILE__).parent_path().filename();
+    for (const auto& frame : std::stacktrace::current(1)) {
+        std::string file = frame.source_file();
+        if (file.empty() || file.starts_with("/usr/") || file.starts_with("../"))
+            continue;
+        if (std::filesystem::path(file).parent_path().filename() == module)
+            continue;
+        return file + ":" + std::to_string(frame.source_line());
+    }
+#endif
+    return {};
+}
+
+}
+
+std::string ErrorInfos::location(int line) const
+{
+    if (origin)
+        return origin->file + ":" + std::to_string(origin->line + line);
+    if (fileName)
+        return *fileName + ":" + std::to_string(line + 1);
+    return callerLocation();
 }
 
 void ErrorInfos::printError() const
@@ -5403,7 +5482,22 @@ void ErrorInfos::printError() const
 
     if (vError.column_start > 0 && LineContent != nullptr)
     {
-        std::string line = getLineFromString(LineContent, lineNumber);
+        int lineIndex = lineNumber > 0 ? lineNumber : 0;
+        const char* lineStart = LineContent;
+        for (int l = 0; l < lineIndex && *lineStart; lineStart++)
+            if (*lineStart == '\n')
+                l++;
+        const char* lineEnd = std::strchr(lineStart, '\n');
+        while (lineEnd && vError.column_start - 1 > size_t(lineEnd - lineStart)) {
+            size_t skipped = size_t(lineEnd - lineStart) + 1;
+            vError.column_start -= skipped;
+            vError.column_end = vError.column_end > skipped ? vError.column_end - skipped : vError.column_start;
+            lineStart = lineEnd + 1;
+            lineEnd = std::strchr(lineStart, '\n');
+            lineIndex++;
+        }
+        std::string line = lineEnd ? std::string(lineStart, lineEnd) : std::string(lineStart);
+        const std::string where = location(lineIndex);
 
         size_t tabCount = 0;
         for (size_t i = 0; i < vError.column_start - 1 && i < line.length(); i++) {
@@ -5427,12 +5521,8 @@ void ErrorInfos::printError() const
         vError.column_end = adjustedColumnEnd;
 
         std::cerr << TERMINAL_ERROR << "ERROR   |" << TERMINAL_RESET << " While Parsing Logic Block: " << TERMINAL_INFO << TERMINAL_BOLD << "\"" << line << "\"";
-        if (fileName != nullptr) {
-            std::cerr << TERMINAL_RESET << " in file " << TERMINAL_FILENAME << *fileName;
-            if (lineNumber > 0) {
-                std::cerr << ":" << lineNumber;
-            }
-        }
+        if (!where.empty())
+            std::cerr << TERMINAL_RESET << " at " << TERMINAL_FILENAME << where;
         std::cerr << "\n";
         std::cerr << TERMINAL_ERROR << "        |> " << errorMsg << "\n";
         std::cerr << "           \"" << line << "\"\n            ";
@@ -5455,8 +5545,9 @@ void ErrorInfos::printError() const
     {
 
         std::cerr << TERMINAL_ERROR << "ERROR   |" << TERMINAL_RESET << " While Parsing Logic Block";
-        if (fileName != nullptr)
-            std::cerr << " in file " << TERMINAL_FILENAME << *fileName << TERMINAL_RESET;
+        const std::string where = location(lineNumber > 0 ? lineNumber : 0);
+        if (!where.empty())
+            std::cerr << " at " << TERMINAL_FILENAME << where << TERMINAL_RESET;
         std::cerr << "\n" << TERMINAL_ERROR << "        |> " << errorMsg << "\n\n" << TERMINAL_RESET;
     }
 }
