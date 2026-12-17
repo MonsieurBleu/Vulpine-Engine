@@ -173,6 +173,12 @@ struct Movement
     SoftGoal<vec3> look = {vec3(1, 0, 0), vec3(1, 0, 0)};
     SoftGoal<vec3> direction = {vec3(1, 0, 0), vec3(1, 0, 0)};
     SoftGoal<float> speed = {0.f, 0.f};
+
+    // Tell if the Entity body colliding with anything that can be considered a ground, use grounded instead for anything gameplay related
+    TimedValue<bool> groundCollision = TimedValue<bool>(false);
+    
+    // Tell if the Entity meet the requirement for grounded game logic 
+    // (oftentime calculated in scripts using a lot of parameters, including the groundCollision member)
     TimedValue<bool> grounded = TimedValue<bool>(false);
 
     // Normal of the ground under the foot of this entity
