@@ -178,6 +178,7 @@ struct Movement
     // Normal of the ground under the foot of this entity
     // Should be ignored if ungrounded
     vec3 groundNormal = vec3(0, 1, 0);
+    vec3 lastGroundPosition = vec3(0);
 
     float walkSpeed   = 1.f;
     float jogSpeed    = 1.f;
