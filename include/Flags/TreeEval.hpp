@@ -77,10 +77,10 @@ struct VulpineScript::FlagRefNode : OperationNode {
     Value evaluate() const override;
 };
 
-struct VulpineScript::TildeNode : OperationNode {
+struct VulpineScript::AnchorNode : OperationNode {
     size_t column;
 
-    TildeNode(size_t start)
+    AnchorNode(size_t start)
         : column(start)
     {
         nodeType = VALUE;

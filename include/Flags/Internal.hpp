@@ -60,7 +60,7 @@ void pushContextValues(const std::string* const* keys, const std::pair<uint32_t,
 [[gnu::cold, gnu::noinline]] void conditionError(FlagData::Type type);
 [[gnu::noinline]] void finishEvaluation();
 Value rawValue(FlagData& flag);
-Value evaluateTilde(size_t column);
+Value evaluateAnchor(size_t column);
 bool equalsSlow(const Value& a, const Value& b);
 bool compareSlow(const Value& a, const Value& b, bool less);
 Value arithmeticSlow(const Value& a, const Value& b, char op);
@@ -243,8 +243,8 @@ struct HookFrame {
     FlagData* flag;
     const FlagHook* const* chain;
     size_t level;
-    bool hasTilde = false;
-    Value tilde;
+    bool hasAnchor = false;
+    Value anchor;
 };
 
 inline thread_local HookFrame* currentHookFrame = nullptr;

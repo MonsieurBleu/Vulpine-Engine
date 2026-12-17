@@ -1,9 +1,9 @@
 #include "Flags/TreeEval.hpp"
 #include "Flags/Internal.hpp"
 
-VulpineScript::Value VulpineScript::TildeNode::evaluate() const
+VulpineScript::Value VulpineScript::AnchorNode::evaluate() const
 {
-    return evaluateTilde(column);
+    return evaluateAnchor(column);
 }
 
 VulpineScript::Value VulpineScript::FunctionNode::evaluate() const

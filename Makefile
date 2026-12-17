@@ -200,8 +200,8 @@ obj/game/%.o : ../src/%.cpp
 #************** SECONDARY COMMANDS **************#
 clean : 
 ifeq ($(OS),Windows_NT)
-	@del /s /f /q $(EXEC) obj\*.o .deps\*.d obj\game\*.o .deps\game\*.d $(VULPINE_LIB_PATH)
+	@del /s /f /q $(EXEC) obj\*.o obj\Flags\*.o .deps\*.d obj\game\*.o .deps\game\*.d $(VULPINE_LIB_PATH)
 else
-	@rm -f $(EXEC) obj/*.o obj/game/*.o .deps/*.d .deps/game/*.d $(VULPINE_LIB_PATH)
+	@rm -f $(EXEC) obj/*.o obj/Flags/*.o obj/game/*.o .deps/*.d .deps/game/*.d $(VULPINE_LIB_PATH)
 endif
 

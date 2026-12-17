@@ -64,7 +64,7 @@ private:
 
     struct FlagRefNode;
 
-    struct TildeNode;
+    struct AnchorNode;
 
     struct ContextRefNode;
 

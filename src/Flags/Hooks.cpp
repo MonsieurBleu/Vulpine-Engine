@@ -137,7 +137,7 @@ Value rawValue(FlagData& flag)
 
 namespace {
 
-Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_t level, Value* tilde);
+Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_t level, Value* anchor);
 
 Value evaluateHookLevel(FlagData& flag, const FlagHook* const* chain, size_t level)
 {
@@ -146,22 +146,22 @@ Value evaluateHookLevel(FlagData& flag, const FlagHook* const* chain, size_t lev
 
     const FlagHook* hook = chain[level - 1];
     if (hook->nativeCode) {
-        Value tilde = evaluateHookLevel(flag, chain, level - 1);
+        Value anchor = evaluateHookLevel(flag, chain, level - 1);
         Value result;
-        if (hook->nativeCode->evaluateNativeHook(hook->native, tilde, result))
+        if (hook->nativeCode->evaluateNativeHook(hook->native, anchor, result))
             return result.type == flag.type ? result : result.convertTo(flag.type);
-        return evaluateHookExpression(flag, chain, level, &tilde);
+        return evaluateHookExpression(flag, chain, level, &anchor);
     }
     return evaluateHookExpression(flag, chain, level, nullptr);
 }
 
-Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_t level, Value* tilde)
+Value evaluateHookExpression(FlagData& flag, const FlagHook* const* chain, size_t level, Value* anchor)
 {
     const FlagHook* hook = chain[level - 1];
     HookFrame frame { &flag, chain, level, false, Value() };
-    if (tilde) {
-        frame.hasTilde = true;
-        frame.tilde = std::move(*tilde);
+    if (anchor) {
+        frame.hasAnchor = true;
+        frame.anchor = std::move(*anchor);
     }
 
     struct Restore {
@@ -243,29 +243,27 @@ Value hookedValue(FlagData& flag)
     return result;
 }
 
-[[gnu::noinline]] Value tildeContext(size_t column)
+[[gnu::noinline]] Value anchorOutsideHook(size_t column)
 {
-    if (const ContextEntry* entry = findContext(VulpineScript::ectxKey().name))
-        return Value::borrow(entry->entity);
-    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'~' outside a hook or context");
-    return Value::nullEntity();
+    reportError(ErrorInfos::ErrorType::SYNTAX_ERROR, column, column, "'_' outside a hook");
+    return Value();
 }
 
 }
 
 namespace flags_internal {
 
-Value evaluateTilde(size_t column)
+Value evaluateAnchor(size_t column)
 {
     HookFrame* frame = currentHookFrame;
     if (!frame)
-        return tildeContext(column);
-    if (!frame->hasTilde) {
+        return anchorOutsideHook(column);
+    if (!frame->hasAnchor) {
         Value value = evaluateHookLevel(*frame->flag, frame->chain, frame->level - 1);
-        frame->tilde = std::move(value);
-        frame->hasTilde = true;
+        frame->anchor = std::move(value);
+        frame->hasAnchor = true;
     }
-    return frame->tilde;
+    return frame->anchor;
 }
 
 }

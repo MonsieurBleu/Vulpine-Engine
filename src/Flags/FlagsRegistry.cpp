@@ -330,6 +330,25 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
         return data;
     }
 
+    auto readHook = [&]() {
+        std::string hookName = buff->read();
+        std::string target = expandFileSymbolInName(buff->read(), stem);
+        const char* expressionToken = buff->read();
+        std::string expression = expressionToken;
+        int priority = HookPriority::Default;
+        if (!(expression.size() >= 2 && expression[0] == '$' && expression[1] == '(')) {
+            if (!HookPriority::parse(expression, priority))
+                WARNING_MESSAGE("Invalid priority '" + expression + "' in hook '" + hookName + "'");
+            expressionToken = buff->read();
+            expression = expressionToken;
+        }
+        ScriptOriginScope origin(originOf(expressionToken));
+        if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
+            expression = expandFileSymbol(std::string_view(expression).substr(2, expression.size() - 3), stem);
+        if (!Flags::addHook(hookName, target, expression, priority))
+            WARNING_MESSAGE("Invalid expression in hook '" + hookName + "'");
+    };
+
     while (NEW_VALUE)
     {
         const char* member = buff->read();
@@ -338,6 +357,11 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
             while (NEW_VALUE) {
                 const char* typeStr = buff->read();
                 str2upper((char*)typeStr);
+
+                if (strcmp(typeStr, "HOOK") == 0) {
+                    readHook();
+                    continue;
+                }
 
                 if (strcmp(typeStr, "TEMPLATE") == 0) {
                     std::string templateName = expandFileSymbolInName(buff->read(), stem);
@@ -478,27 +502,16 @@ Flags DataLoader<Flags>::read(VulpineTextBuffRef buff)
                     WARNING_MESSAGE("Unknown hook entry '" + kind + "'");
                     continue;
                 }
-                std::string hookName = buff->read();
-                std::string target = expandFileSymbolInName(buff->read(), stem);
-                const char* expressionToken = buff->read();
-                std::string expression = expressionToken;
-                int priority = HookPriority::Default;
-                if (!(expression.size() >= 2 && expression[0] == '$' && expression[1] == '(')) {
-                    if (!HookPriority::parse(expression, priority))
-                        WARNING_MESSAGE("Invalid priority '" + expression + "' in hook '" + hookName + "'");
-                    expressionToken = buff->read();
-                    expression = expressionToken;
-                }
-                ScriptOriginScope origin(originOf(expressionToken));
-                if (expression.size() >= 3 && expression[0] == '$' && expression[1] == '(' && expression.back() == ')')
-                    expression = expandFileSymbol(std::string_view(expression).substr(2, expression.size() - 3), stem);
-                if (!Flags::addHook(hookName, target, expression, priority))
-                    WARNING_MESSAGE("Invalid expression in hook '" + hookName + "'");
+                readHook();
             }
         } else if (strcmp(member, "LuaFlags") == 0 || strcmp(member, "ScriptFlags") == 0) {
             while (NEW_VALUE) {
                 const char* typeStr = buff->read();
                 str2upper((char*)typeStr);
+                if (strcmp(typeStr, "HOOK") == 0) {
+                    readHook();
+                    continue;
+                }
                 FlagData::Type type = FlagData::NONE;
                 MAP_SAFE_READ(FlagData::TypeMap, buff, type, typeStr);
                 if (type == FlagData::NONE) {

@@ -98,9 +98,9 @@ struct VulpineScript::Bytecode::Builder {
             return;
         }
 
-        if (auto tilde = dynamic_cast<const TildeNode*>(n)) {
-            uint32_t column = static_cast<uint32_t>(tilde->column);
-            emit(LOAD_TILDE, 0, 0, { column, column });
+        if (auto anchor = dynamic_cast<const AnchorNode*>(n)) {
+            uint32_t column = static_cast<uint32_t>(anchor->column);
+            emit(LOAD_ANCHOR, 0, 0, { column, column });
             push();
             return;
         }
@@ -271,7 +271,7 @@ bool Bytecode::build(const OperationNodePtr& root)
     contextColumns.shrink_to_fit();
     accessTable.shrink_to_fit();
     Opcode first = program[0].op;
-    lone = program.size() == 2 && (first <= LOAD_FLAG_SILENT || first == LOAD_TILDE || first == LOAD_CONTEXT);
+    lone = program.size() == 2 && (first <= LOAD_FLAG_SILENT || first == LOAD_ANCHOR || first == LOAD_CONTEXT);
     return true;
 }
 
@@ -324,7 +324,7 @@ VulpineScript::Value Bytecode::evaluate() const
     const Instruction* begin = program.data();
     const Instruction* ip = begin;
 
-    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_TILDE == 0x21 && LOAD_CONTEXT == 0x22 && ACCESS == 0x25 && CATCH == 0x27, "dispatch table must match the opcode values");
+    static_assert(RETURN == 0x01 && TO_BOOL == 0x16 && ADD_CONST == 0x17 && GE_CONST == 0x20 && LOAD_ANCHOR == 0x21 && LOAD_CONTEXT == 0x22 && ACCESS == 0x25 && CATCH == 0x27, "dispatch table must match the opcode values");
     static void* const dispatch[] = {
         &&op_INVALID,
         &&op_RETURN,
@@ -337,7 +337,7 @@ VulpineScript::Value Bytecode::evaluate() const
         &&op_TO_BOOL,
         &&op_ADD_CONST, &&op_SUB_CONST, &&op_MUL_CONST, &&op_DIV_CONST,
         &&op_EQ_CONST, &&op_NE_CONST, &&op_LT_CONST, &&op_LE_CONST, &&op_GT_CONST, &&op_GE_CONST,
-        &&op_LOAD_TILDE,
+        &&op_LOAD_ANCHOR,
         &&op_LOAD_CONTEXT, &&op_CONTEXT_PUSH, &&op_CONTEXT_POP, &&op_ACCESS,
         &&op_TRY, &&op_CATCH,
     };
@@ -362,7 +362,7 @@ VulpineScript::Value Bytecode::evaluate() const
         VM_NEXT();
     }
     VM_OP(LOAD_FLAG_SILENT) v[top++] = readFlag(ip - begin, true); VM_NEXT();
-    VM_OP(LOAD_TILDE) v[top++] = evaluateTilde(columns[ip - begin].first); VM_NEXT();
+    VM_OP(LOAD_ANCHOR) v[top++] = evaluateAnchor(columns[ip - begin].first); VM_NEXT();
     VM_OP(LOAD_CONTEXT) v[top++] = loadContext(ip - begin); VM_NEXT();
     VM_OP(CONTEXT_PUSH)
         top -= ip->count;
@@ -457,7 +457,7 @@ bool Bytecode::matchNativeHook(NativeHook& out) const
     auto arithmeticOp = [](Opcode op) -> Opcode {
         return op >= ADD_CONST && op <= DIV_CONST ? Opcode(ADD + (op - ADD_CONST)) : op;
     };
-    static constexpr auto tilde = []() { return NativeOperand { NativeOperand::TILDE, 0 }; };
+    static constexpr auto anchor = []() { return NativeOperand { NativeOperand::ANCHOR, 0 }; };
     static constexpr auto constant = [](const Instruction& i) { return NativeOperand { NativeOperand::CONSTANT, i.arg }; };
     static constexpr auto flag = [](const Instruction& i) { return NativeOperand { NativeOperand::FLAG, i.arg }; };
 
@@ -467,12 +467,12 @@ bool Bytecode::matchNativeHook(NativeHook& out) const
     };
 
     static const Pattern patterns[] = {
-        { { LOAD_TILDE, ARITHMETIC_CONST, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[1].op, tilde(), constant(c[1]) }; } },
-        { { LOAD_TILDE, LOAD_CONST, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, tilde(), constant(c[1]) }; } },
-        { { LOAD_CONST, LOAD_TILDE, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, constant(c[0]), tilde() }; } },
-        { { LOAD_TILDE, LOAD_FLAG, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, tilde(), flag(c[1]) }; } },
-        { { LOAD_FLAG, LOAD_TILDE, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, flag(c[0]), tilde() }; } },
-        { { LOAD_TILDE, LOAD_TILDE, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, tilde(), tilde() }; } },
+        { { LOAD_ANCHOR, ARITHMETIC_CONST, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[1].op, anchor(), constant(c[1]) }; } },
+        { { LOAD_ANCHOR, LOAD_CONST, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, anchor(), constant(c[1]) }; } },
+        { { LOAD_CONST, LOAD_ANCHOR, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, constant(c[0]), anchor() }; } },
+        { { LOAD_ANCHOR, LOAD_FLAG, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, anchor(), flag(c[1]) }; } },
+        { { LOAD_FLAG, LOAD_ANCHOR, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, flag(c[0]), anchor() }; } },
+        { { LOAD_ANCHOR, LOAD_ANCHOR, ARITHMETIC, RETURN }, [](const Instruction* c, NativeHook& h) { h = { c[2].op, anchor(), anchor() }; } },
     };
 
     auto matches = [](u8 wanted, Opcode actual) {
@@ -504,11 +504,11 @@ bool Bytecode::matchNativeHook(NativeHook& out) const
     return false;
 }
 
-bool Bytecode::evaluateNativeHook(const NativeHook& hook, const Value& tilde, Value& out) const
+bool Bytecode::evaluateNativeHook(const NativeHook& hook, const Value& anchor, Value& out) const
 {
     auto operand = [&](const NativeOperand& o, Value& value) -> bool {
         switch (o.kind) {
-            case NativeOperand::TILDE: value = tilde; return true;
+            case NativeOperand::ANCHOR: value = anchor; return true;
             case NativeOperand::CONSTANT: value = constants[o.index]; return true;
             default: {
                 FlagData* flag = cachedFlag(flagTable[o.index]);
@@ -554,7 +554,7 @@ VulpineScript::Value Bytecode::single() const
         case LOAD_FLAG: return loadFlag(0, first.arg);
         case LOAD_FLAG_SILENT: return readFlag(0, true);
         case LOAD_CONTEXT: return loadContext(0);
-        default: return evaluateTilde(columns[0].first);
+        default: return evaluateAnchor(columns[0].first);
     }
 }
 

@@ -47,7 +47,7 @@ public:
         GT_CONST           = 0x1f,
         GE_CONST           = 0x20,
 
-        LOAD_TILDE         = 0x21,
+        LOAD_ANCHOR         = 0x21,
 
         LOAD_CONTEXT       = 0x22,
         CONTEXT_PUSH       = 0x23,
@@ -62,7 +62,7 @@ public:
     bool isBuilt() const { return !program.empty(); }
 
     struct NativeOperand {
-        enum Kind : u8 { TILDE, CONSTANT, FLAG } kind = TILDE;
+        enum Kind : u8 { ANCHOR, CONSTANT, FLAG } kind = ANCHOR;
         u16 index = 0;
     };
 
@@ -72,7 +72,7 @@ public:
     };
 
     bool matchNativeHook(NativeHook& out) const;
-    bool evaluateNativeHook(const NativeHook& hook, const Value& tilde, Value& out) const;
+    bool evaluateNativeHook(const NativeHook& hook, const Value& anchor, Value& out) const;
 
 private:
     struct FlagEntry {

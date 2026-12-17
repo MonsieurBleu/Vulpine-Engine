@@ -420,8 +420,8 @@ VulpineScript::OperationNodePtr VulpineScript::Token::toOperationNode(size_t col
                     return contextRef(inner, false);
                 return std::make_shared<FlagRefNode>(std::string(inner), false, column, column + value.size() - 1);
             }
-            if (value == "~")
-                return std::make_shared<TildeNode>(column);
+            if (value == "_")
+                return std::make_shared<AnchorNode>(column);
             if (value[0] == '~')
                 return contextRef(value, false);
             if (std::isalpha((unsigned char)value[0]) || value[0] == '_')
