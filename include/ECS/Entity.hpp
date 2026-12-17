@@ -192,7 +192,7 @@ struct templatePass{template<typename ...T> templatePass(T...) {}};
 class Entity;
 typedef std::shared_ptr<Entity> EntityRef;
 
-class Entity
+class Entity : public std::enable_shared_from_this<Entity>
 {
     private : 
 

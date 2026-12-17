@@ -19,6 +19,12 @@ endif
 BUILD_DIR = 
 OPTFLAGS =
 
+ifeq ($(OS),Windows_NT)
+	MKDIR = if not exist $(subst /,\,$(1)) mkdir $(subst /,\,$(1)) 2>nul || exit 0
+else
+	MKDIR = mkdir -p $(1)
+endif
+
 # JOLTFLAGS =  -DJPH_DEBUG_RENDERER=OFF -DJPH_PROFILE_ENABLED=OFF -DJPH_OBJECT_STREAM=OFF -DJPH_USE_VK=OFF -DPH_ENABLE_ASSERTS=OFF -DJPH_SHADER_OPTIMIZATION=OFF -DCROSS_PLATFORM_DETERMINISTIC=ON -DJPH_BUILD_SHARED_LIBS=ON
 # JOLTFLAGS = -DJPH_SHARED_LIBRARY=ON -DJPH_USE_VK=OFF -DJPH_BUILD_SHARED_LIBS=OFF -DJPH_SHADER_OPTIMIZATION=OFF -DJPH_CROSS_PLATFORM_DETERMINISTIC=ON -DUSE_ASSERTS=OFF -DJPH_DEBUG_RENDERER=ON -DJPH_PROFILE_ENABLED=OFF -DJPH_OBJECT_STREAM=OFF 
 # JOLTFLAGS = -DJPH_SHARED_LIBRARY=ON -DJPH_CROSS_PLATFORM_DETERMINISTIC=ON -DJPH_DEBUG_RENDERER=ON -DJPH_PROFILE_ENABLED=ON -DJPH_OBJECT_STREAM=ON
@@ -153,6 +159,8 @@ obj/MINIVOBRIS_IMPLEMENTATION.o : src/MINIVOBRIS_IMPLEMENTATION.cpp
 	@$(BUILD_FILE_VULPINE) $<
 
 obj/%.o : src/%.cpp
+	@$(call MKDIR,$(@D))
+	@$(call MKDIR,$(dir .deps/$*))
 	@$(CC) -c $(VDEPFLAGS) $(CPPFLAGS) -fPIC $(INCLUDE) $< -o $@ 
 	@$(BUILD_FILE_VULPINE) $<
 
@@ -182,6 +190,8 @@ obj/game/main.o : ../main.cpp
 	@$(BUILD_FILE_GAME) $<
 
 obj/game/%.o : ../src/%.cpp
+	@$(call MKDIR,$(@D))
+	@$(call MKDIR,$(dir .deps/$*))
 	@$(CC) -c $(GDEPFLAGS) $(CPPFLAGS) $(INCLUDE) -I../include $< -o $@ 
 	@$(BUILD_FILE_GAME) $<
 
@@ -190,8 +200,8 @@ obj/game/%.o : ../src/%.cpp
 #************** SECONDARY COMMANDS **************#
 clean : 
 ifeq ($(OS),Windows_NT)
-	@del /s /f /q $(EXEC) obj\*.o .deps\*.d obj\game\*.o .deps\game\*.d $(VULPINE_LIB_PATH)
+	@del /s /f /q $(EXEC) obj\*.o obj\Flags\*.o .deps\*.d obj\game\*.o .deps\game\*.d $(VULPINE_LIB_PATH)
 else
-	@rm -f $(EXEC) obj/*.o obj/game/*.o .deps/*.d .deps/game/*.d $(VULPINE_LIB_PATH)
+	@rm -f $(EXEC) obj/*.o obj/Flags/*.o obj/game/*.o .deps/*.d .deps/game/*.d $(VULPINE_LIB_PATH)
 endif
 

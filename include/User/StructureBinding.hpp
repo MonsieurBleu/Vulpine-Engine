@@ -21,6 +21,10 @@ constexpr std::string_view memberName() {
     return s.substr(start, end - start);
 }
 
+// Just FYI, 16 makes it so that virtual members can't return strings and such
+// I tested and moving it up to 64 bytes doesn't really affect performance at all, but beyond it starts costing a bit
+constexpr std::size_t VIRTUAL_MEMBER_SIZE = 16;
+
 template <typename Operator>
 struct VulpineBind
 {
@@ -61,7 +65,7 @@ struct VulpineBind
         protected:
             // std::shared_ptr<char []> buffer;
             bool usingBuffer = false;
-            alignas(16) unsigned char buffer[16];
+            alignas(16) unsigned char buffer[VIRTUAL_MEMBER_SIZE];
             void *data = nullptr;
             Node *node = nullptr;
             void (*copyBuffer)(void *, const void *) = nullptr;
@@ -211,7 +215,7 @@ struct VulpineBind
         template<typename  T>
         Binder<Base> & virtualMember(std::string_view name, std::function<T(Base *)> f)
         {
-            static_assert(sizeof(T) <= 16);
+            static_assert(sizeof(T) <= VIRTUAL_MEMBER_SIZE, "virtual member type larger than VIRTUAL_MEMBER_SIZE");
             auto &b = node.branches[intern(name)];
             b.type = &structures[type_name<T>()],
             b.kind = Branching::VIRTUAL;
